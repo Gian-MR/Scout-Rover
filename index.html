@@ -14,7 +14,7 @@
           <em>&</em> Rover</a
         >
         <nav aria-label="Station navigation">
-<a href="#overview">Overview</a>
+<a href="#overview">Overview</a><a href="#activity">Activity</a>
         </nav>
         
       </div>
@@ -33,6 +33,13 @@
           </div>
         </div>
         <div class="fleet" id="fleet"></div>
+      </section>
+      <section id="activity">
+        <div class="section-title">
+          <h2>Activity log</h2>
+          <span class="mono" id="eventCount"></span>
+        </div>
+        <ol id="events"></ol><button id="moreEvents" hidden aria-expanded="false">View all activity</button>
       </section>
     </main>
     <script type="module" src="/src.js"></script>

@@ -76,6 +76,23 @@ $("timerReset").onclick = () => {
   $("timerReset").disabled = true;
   updateTimers();
 };
+$("moreEvents").onclick = () => {
+  const expanded = $("events").classList.toggle("expanded");
+  $("moreEvents").setAttribute("aria-expanded", String(expanded));
+  $("moreEvents").textContent = expanded ? "Show latest 10" : "View all activity";
+};
+function log(text) {
+  const item = document.createElement("li");
+  const time = document.createElement("span");
+  time.className = "logtime";
+  time.textContent = clock();
+  item.append(time, text);
+  $("events").prepend(item);
+  $("moreEvents").hidden = $("events").children.length <= 10;
+  $("eventCount").textContent =
+    $("events").children.length +
+    ($("events").children.length === 1 ? " event" : " events");
+}
 setInterval(updateTimers, 250);
 const historyRanges = {Speed:[0,1], Altitude:[0,20], Steering:[-30,30], Battery:[0,100], Heading:[0,360]};
 function scaleLabels(min, max, unit) {
@@ -102,6 +119,7 @@ $("fleet").onclick = (e) => {
   const v = vehicles.find((v) => v.id === btn.dataset.vehicle);
   v.online = !v.online;
 
+  log(v.name + " simulated link " + (v.online ? "connected" : "disconnected"));
   renderFleet();
 
   $("fleet")
