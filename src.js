@@ -13,6 +13,68 @@ function icons(root = document) {
       el.style.setProperty("--icon", "url(/icons/" + el.dataset.icon + ".svg)"),
     );
 }
+const vehicles = [
+  {
+    id: "scout",
+    role: "Aerial vehicle",
+    name: "DJI Mavic 2",
+    icon: "drone",
+    online: true,
+    metrics: [
+      ["Speed", "0.0", "m/s", "gauge"],
+      ["Altitude", "12.4", "m", "move-up-right"],
+      ["Battery", "86", "%", "battery"],
+      ["Heading", "048", "°", "compass"],
+    ],
+  },
+  {
+    id: "rover",
+    role: "Ground vehicle",
+    name: "Losi 8IGHT-T 2.0",
+    icon: "truck",
+    online: true,
+    metrics: [
+      ["Speed", "0.0", "m/s", "gauge"],
+      ["Steering", "0", "°", "navigation"],
+      ["Battery", "92", "%", "battery"],
+      ["Heading", "032", "°", "compass"],
+    ],
+  },
+];
+let steeringCommand = 0;
+let feedbackSpeed = 0;
+let feedbackAngle = 0;
+const historyRanges = {Speed:[0,1], Altitude:[0,20], Steering:[-30,30], Battery:[0,100], Heading:[0,360]};
+function scaleLabels(min, max, unit) {
+  return `<div class="scale-labels"><span>${max}${unit}</span><span>${min}${unit}</span></div>`;
+}
+function renderFleet() {
+  $("fleet").innerHTML = vehicles
+    .map(
+      (
+        v,
+      ) => `<article class="vehicle ${v.online ? "" : "off"}"><div class="portrait">
+    <button class="vehicle-image" data-vehicle="${v.id}" aria-pressed="${v.online}" aria-label="Toggle simulated ${v.name} connection" title="${v.online ? 'Connected' : 'Disconnected'} · Toggle simulated link"><img src="/assets/${v.id}.webp" alt=""></button>
+    <div class="ident"><span class="role">${v.role}</span><h3>${v.name}</h3></div></div><div class="history-list">
+${v.metrics.map(([label,value,unit],i)=>`<div>${label} <span id="${v.id}-${i}">${v.online?value:"—"}</span>${unit}</div>`).join("")}</div></article>`,
+    )
+    .join("");
+  icons($("fleet"));
+}
+renderFleet();
+icons();
+$("fleet").onclick = (e) => {
+  const btn = e.target.closest("[data-vehicle]");
+  if (!btn) return;
+  const v = vehicles.find((v) => v.id === btn.dataset.vehicle);
+  v.online = !v.online;
+
+  renderFleet();
+
+  $("fleet")
+    .querySelector('[data-vehicle="' + v.id + '"]')
+    .focus({ preventScroll: true });
+};
 function navigation() {
   const id = location.hash || "#overview";
   const controllerOpen = id === "#controller";
