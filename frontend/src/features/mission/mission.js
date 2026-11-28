@@ -1,8 +1,10 @@
-import { $, icon, icons } from "./dom.js";
-import { log } from "./activity.js";
-import { vehicles, bindFleet } from "./fleet.js";
-import { bindCamera, source, detected, video } from "./camera.js";
-import { drawTag } from "../tracker.js";
+import { equal, planRoute } from "./plan-route.js";
+import { createRoverTelemetry } from "./rover-telemetry.js";
+import { $, icon, icons } from "../../shared/dom.js";
+import { log } from "../session/activity.js";
+import { vehicles, bindFleet } from "../fleet/fleet.js";
+import { bindCamera, source, detected, video } from "../camera/camera.js";
+import { drawTag } from "../camera/tracker.js";
 const cols = 40,
   rows = 24;
 const home = { x: 11, y: 15 };
@@ -14,57 +16,14 @@ let rover = { ...home },
   status = "Standby",
   keyboardPoint = null,
   heading = 32;
-export let running = false;
-export let steeringCommand = 0;
+let running = false;
+let steeringCommand = 0;
 const canvas = $("overlay");
 const screen = $("screen");
 const blocked = (x, y) =>
   barriers.some((p) => Math.abs(x - p.x) <= 1 && Math.abs(y - p.y) <= 1);
-const equal = (a, b) => a.x === b.x && a.y === b.y;
 function plan() {
-  if (!target) return [];
-  const queue = [rover],
-    previous = new Map([[rover.y * cols + rover.x, null]]);
-  for (let n = 0; n < queue.length; n++) {
-    const here = queue[n];
-    if (equal(here, target)) {
-      const result = [];
-      let p = here;
-      while (p) {
-        result.push(p);
-        p = previous.get(p.y * cols + p.x);
-      }
-      return result.reverse();
-    }
-    for (const [dx, dy] of [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-      [1, 1],
-      [-1, 1],
-      [1, -1],
-      [-1, -1],
-    ]) {
-      const x = here.x + dx,
-        y = here.y + dy,
-        key = y * cols + x;
-      if (
-        x < 0 ||
-        x >= cols ||
-        y < 0 ||
-        y >= rows ||
-        previous.has(key) ||
-        blocked(x, y) ||
-        blocked(x, here.y) ||
-        blocked(here.x, y)
-      )
-        continue;
-      previous.set(key, here);
-      queue.push({ x, y });
-    }
-  }
-  return [];
+  return planRoute({ rover, target, cols, rows, blocked });
 }
 function draw() {
   const { width: w, height: h } = screen.getBoundingClientRect(),
@@ -280,3 +239,9 @@ bindCamera(() => { clearCourse(); selectTool("goal"); }, draw);
 new ResizeObserver(draw).observe(screen);
 update();
 log("Simulation ready · both vehicle links connected");
+
+export const roverTelemetry = createRoverTelemetry(() => ({
+  online: vehicles[1].online,
+  speed: running ? 0.8 : 0,
+  steering: steeringCommand,
+}));

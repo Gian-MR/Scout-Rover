@@ -3,9 +3,9 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "test": "node tests/station.mjs",
-    "dev": "vite --host 127.0.0.1",
-    "build": "vite build"
+    "test": "node frontend/tests/station.mjs",
+    "dev": "vite frontend --host 127.0.0.1",
+    "build": "vite build frontend"
   },
   "keywords": [],
   "author": "",

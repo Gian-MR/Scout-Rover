@@ -1,6 +1,6 @@
-import { $ } from "./dom.js";
-import { vehicles } from "./fleet.js";
-import { scaleLabels } from "./charts.js";
+import { $ } from "../../shared/dom.js";
+import { vehicles } from "../fleet/fleet.js";
+import { scaleLabels } from "../../shared/charts.js";
 const benchDevices = {
   rover: {
     values: [0, 0, 92, 32],

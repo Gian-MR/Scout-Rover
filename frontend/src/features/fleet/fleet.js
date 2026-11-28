@@ -1,6 +1,6 @@
-import { $, icon, icons } from "./dom.js";
-import { log } from "./activity.js";
-import { scaleLabels } from "./charts.js";
+import { $, icon, icons } from "../../shared/dom.js";
+import { log } from "../session/activity.js";
+import { scaleLabels } from "../../shared/charts.js";
 export const vehicles = [
   {
     id: "scout",

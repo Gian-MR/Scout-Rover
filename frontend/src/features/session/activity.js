@@ -1,4 +1,4 @@
-import { $ } from "./dom.js";
+import { $ } from "../../shared/dom.js";
 import { clock } from "./timers.js";
 $("moreEvents").onclick = () => {
   const expanded = $("events").classList.toggle("expanded");

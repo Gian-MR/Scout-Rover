@@ -1,4 +1,4 @@
-import { $ } from "./dom.js";
+import { $ } from "../../shared/dom.js";
 const start = performance.now();
 function duration(milliseconds) {
   const seconds = Math.floor(milliseconds / 1000);

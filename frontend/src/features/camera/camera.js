@@ -1,6 +1,6 @@
-import { $ } from "./dom.js";
-import { log } from "./activity.js";
-import { detectRover } from "../tracker.js";
+import { $ } from "../../shared/dom.js";
+import { log } from "../session/activity.js";
+import { detectRover } from "./tracker.js";
 export let source = "demo";
 export let detected = null;
 const screen = $("screen");

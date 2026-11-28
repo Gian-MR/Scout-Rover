@@ -1,10 +1,9 @@
-import { $ } from "./dom.js";
-import { vehicles } from "./fleet.js";
-import { scaleLabels } from "./charts.js";
-import { historyRanges } from "./fleet.js";
-import { running, steeringCommand } from "./mission.js";
-let feedbackSpeed = 0;
-let feedbackAngle = 0;
+import { $ } from "../../shared/dom.js";
+import { vehicles } from "../fleet/fleet.js";
+import { scaleLabels } from "../../shared/charts.js";
+import { historyRanges } from "../fleet/fleet.js";
+import { roverTelemetry } from "../mission/mission.js";
+
 const histories = new Map();
 function sampleTelemetry() {
   const now = performance.now();
@@ -45,12 +44,9 @@ for (const channel of comparison) {
   $("comparison").insertAdjacentHTML("beforeend", `<div class="response"><h4>${channel.title}</h4><div class="readouts"><span>Model command <b id="${channel.key}-cmd"></b></span><span>Simulated feedback <b id="${channel.key}-fb"></b></span></div><div class="scaled-chart">${scaleLabels(channel.min, channel.max, channel.unit)}<svg aria-label="${channel.title} over 30 seconds" viewBox="0 0 300 50" preserveAspectRatio="none"><path class="command"/><path class="feedback"/></svg></div><small>−30 s <span>Now</span></small></div>`);
   channel.paths = $("comparison").lastElementChild.querySelectorAll("path");
 }
-function refreshResponse() {
-  const online = vehicles[1].online;
-  const speed = running ? 0.8 : 0;
-  feedbackSpeed += (speed-feedbackSpeed)*0.23;
-  feedbackAngle += (steeringCommand-feedbackAngle)*0.46;
-  const angle = Math.round(feedbackAngle);
+function renderRoverResponse({ online, command, feedback }) {
+  const { speed, steering: steeringCommand } = command;
+  const { speed: feedbackSpeed, steering: angle } = feedback;
   $("rover-1").textContent = online ? angle : "—";
   $("rover-0").textContent = online ? feedbackSpeed.toFixed(1) : "—";
   $("dial").style.transform = `rotate(${online ? angle : 0}deg)`;
@@ -67,5 +63,4 @@ function refreshResponse() {
     });
   }
 }
-refreshResponse();
-setInterval(refreshResponse,100);
+roverTelemetry.subscribe(renderRoverResponse);
