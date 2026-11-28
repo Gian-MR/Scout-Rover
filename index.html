@@ -14,7 +14,8 @@
           <em>&</em> Rover</a
         >
         <nav aria-label="Station navigation">
-<a href="#overview">Overview</a><a href="#workspace">Camera</a><a href="#activity">Activity</a><a href="#controller">Controller</a>
+          <a href="#overview">Overview</a><a href="#workspace">Camera</a
+          ><a href="#activity">Activity</a><a href="#controller">Controller</a>
         </nav>
         
       </div>
@@ -128,7 +129,12 @@
         <div class="device-switch" aria-label="Choose a device"><button data-device="rover">RC car</button><button data-device="scout">Drone</button></div>
         <div class="bench"><div><span class="role" id="benchRole"></span><h2 id="benchName"></h2><img id="benchImage" alt=""><div class="metrics" id="benchMetrics"></div></div>
         <div class="bench-controls"><h2>Action tests</h2><p id="benchStatus" role="status"></p><div id="benchActions"></div><button id="benchStop">Stop test</button>
-</div></div>
+          <div class="response" id="benchDiagnostic" hidden>
+            <h4 id="diagnosticTitle"></h4><div id="wheelMount"></div>
+            <div class="readouts"><span>Requested <b id="benchCommand"></b></span><span>Simulated feedback <b id="benchFeedback"></b></span></div>
+            <div class="scaled-chart"><div id="diagnosticScale"></div><svg viewBox="0 0 300 50" preserveAspectRatio="none" aria-label="Two-second command and feedback trace"><path class="command" id="commandPath"/><path class="feedback" id="feedbackPath"/></svg></div>
+            <small>0 s <span>2 s</span></small><p id="testResult" role="status"></p>
+          </div></div></div>
       </section>
     </main>
     <script src="/vendor/aruco/cv.js"></script>

@@ -539,6 +539,7 @@ setInterval(() => {
   draw();
 }, 150);
 
+
 const histories = new Map();
 function sampleTelemetry() {
   const now = performance.now();
@@ -569,6 +570,7 @@ function sampleTelemetry() {
 }
 sampleTelemetry();
 setInterval(sampleTelemetry, 250);
+
 const comparison = [
   {key:"speed", title:"Speed", unit:"m/s", min:0, max:1, digits:1},
   {key:"steer", title:"Steering angle", unit:"°", min:-30, max:30, digits:0}
@@ -602,6 +604,7 @@ function refreshResponse() {
 }
 refreshResponse();
 setInterval(refreshResponse,100);
+
 const benchDevices = {
   rover: {
     values: [0, 0, 92, 32],
@@ -631,7 +634,7 @@ function displayBenchValues() {
 function endTest(message) {
   if (activeTest) {
     activeTest.outcome = message.startsWith("Test complete") ? "Completed" : "Stopped";
-
+    renderDiagnostic(activeTest);
   }
   activeTest = null;
   const device = benchDevices[deviceId];
@@ -655,7 +658,9 @@ function showDevice() {
   document.querySelectorAll("[data-device]").forEach(button =>
     button.setAttribute("aria-pressed", String(button.dataset.device === deviceId)));
   endTest("Ready to test");
-
+  const saved = benchDevices[deviceId].lastTest;
+  $("benchDiagnostic").hidden = !saved;
+  if (saved) renderDiagnostic(saved);
 }
 document.querySelector(".device-switch").onclick = event => {
   const id = event.target.closest("[data-device]")?.dataset.device;
@@ -689,7 +694,7 @@ $("benchActions").onclick = event => {
   activeTest = {action, channel, index, unit, range, startValue, initial, target,
     feedback: initial, started: now, until: now + 2000, points: [[0, initial]], outcome: ""};
   device.lastTest = activeTest;
-
+  renderDiagnostic(activeTest);
   $("benchStatus").textContent = "Testing · " + action[0];
   $("benchStop").disabled = false;
   button.setAttribute("aria-pressed", "true");
@@ -709,7 +714,29 @@ setInterval(() => {
   if (test.index === 3) values[3] = (test.startValue + test.feedback + 360) % 360;
   else values[test.index] = test.index === 0 ? Math.abs(test.feedback) : test.feedback;
   displayBenchValues();
-
+  renderDiagnostic(test);
   if (now === activeTest.until) endTest("Test complete · " + activeTest.action[0]);
 }, 50);
+const benchWheel = $("dial").cloneNode(true);
+benchWheel.id = "benchWheel";
+$("wheelMount").append(benchWheel);
+function renderDiagnostic(test) {
+  const format = n => Number(n.toFixed(test.unit === "m/s" ? 2 : 1)) + test.unit;
+  $("benchDiagnostic").hidden = false;
+  $("diagnosticTitle").textContent = test.channel + " response";
+  $("benchCommand").textContent = format(test.target);
+  $("benchFeedback").textContent = format(test.feedback);
+  $("wheelMount").hidden = test.channel !== "Steering";
+  benchWheel.style.transform = "rotate(" + test.feedback + "deg)";
+  const [min, max] = test.range;
+  const y = value => 47 - 44 * (value - min) / (max - min);
+  $("diagnosticScale").innerHTML = scaleLabels(min, max, test.unit);
+  const endX = test.points.at(-1)[0] * 150;
+  $("commandPath").setAttribute("d", `M0 ${y(test.target)} H${endX}`);
+  $("feedbackPath").setAttribute("d", test.points.map(([time, value], i) =>
+    (i ? "L" : "M") + (time * 150).toFixed(2) + " " + y(value).toFixed(2)).join(" "));
+  $("testResult").textContent = test.outcome
+    ? test.outcome + " · " + test.action[0] + " · Requested " + format(test.target) + " · Reached " + format(test.feedback) + " · Absolute error " + format(Math.abs(test.target - test.feedback))
+    : "";
+}
 showDevice();
