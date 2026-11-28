@@ -106,7 +106,12 @@ function renderFleet() {
       ) => `<article class="vehicle ${v.online ? "" : "off"}"><div class="portrait">
     <button class="vehicle-image" data-vehicle="${v.id}" aria-pressed="${v.online}" aria-label="Toggle simulated ${v.name} connection" title="${v.online ? 'Connected' : 'Disconnected'} · Toggle simulated link"><img src="/assets/${v.id}.webp" alt=""></button>
     <div class="ident"><span class="role">${v.role}</span><h3>${v.name}</h3></div></div><div class="history-list">
-${v.metrics.map(([label,value,unit],i)=>`<div>${label} <span id="${v.id}-${i}">${v.online?value:"—"}</span>${unit}</div>`).join("")}</div></article>`,
+      <div class="history-key"><span>Telemetry</span><span>Last 30 seconds</span></div>
+      ${v.metrics.map(([label, value, unit, glyph], i) => `<div class="history-row">
+        <div><div class="history-label">${icon(glyph)} ${label}</div>
+        <strong><span id="${v.id}-${i}">${v.online ? value : "—"}</span><small>${unit}</small></strong></div>
+        <div class="scaled-chart">${scaleLabels(...historyRanges[label], unit)}<svg viewBox="0 0 300 34" preserveAspectRatio="none" role="img" aria-label="${v.name} ${label} history over 30 seconds"><path class="trace" id="${v.id}-${i}-trace"/></svg></div>
+      </div>`).join("")}</div></article>`,
     )
     .join("");
   icons($("fleet"));
@@ -143,3 +148,33 @@ function navigation() {
 }
 window.addEventListener("hashchange", navigation);
 navigation();
+const histories = new Map();
+function sampleTelemetry() {
+  const now = performance.now();
+  for (const vehicle of vehicles) {
+    vehicle.metrics.forEach(([name], index) => {
+      const id = vehicle.id + "-" + index;
+      const series = histories.get(id) ?? [];
+      histories.set(id, series);
+      const value = vehicle.online ? Number($(id).textContent) : NaN;
+      series.push({time: now, value});
+      while (now - series[0].time > 30000) series.shift();
+      const [min, max] = historyRanges[name];
+      let connected = false;
+      const points = series.map(point => {
+        if (!Number.isFinite(point.value)) {
+          connected = false;
+          return "";
+        }
+        const x = 300 - (now - point.time) / 100;
+        const y = 32 - 30 * (point.value - min) / (max - min);
+        const command = connected ? "L" : "M";
+        connected = true;
+        return command + x.toFixed(1) + " " + y.toFixed(1);
+      });
+      $(id + "-trace").setAttribute("d", points.join(" "));
+    });
+  }
+}
+sampleTelemetry();
+setInterval(sampleTelemetry, 250);
