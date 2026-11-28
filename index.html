@@ -14,7 +14,7 @@
           <em>&</em> Rover</a
         >
         <nav aria-label="Station navigation">
-<a href="#overview">Overview</a><a href="#workspace">Camera</a><a href="#activity">Activity</a>
+<a href="#overview">Overview</a><a href="#workspace">Camera</a><a href="#activity">Activity</a><a href="#controller">Controller</a>
         </nav>
         
       </div>
@@ -122,6 +122,13 @@
           <span class="mono" id="eventCount"></span>
         </div>
         <ol id="events"></ol><button id="moreEvents" hidden aria-expanded="false">View all activity</button>
+      </section>
+      <section id="controller" hidden>
+        <div class="heading"><div><h1>Device controller<span>.</span></h1><p>Independent bench simulation · two-second action tests</p></div></div>
+        <div class="device-switch" aria-label="Choose a device"><button data-device="rover">RC car</button><button data-device="scout">Drone</button></div>
+        <div class="bench"><div><span class="role" id="benchRole"></span><h2 id="benchName"></h2><img id="benchImage" alt=""><div class="metrics" id="benchMetrics"></div></div>
+        <div class="bench-controls"><h2>Action tests</h2><p id="benchStatus" role="status"></p><div id="benchActions"></div><button id="benchStop">Stop test</button>
+</div></div>
       </section>
     </main>
     <script src="/vendor/aruco/cv.js"></script>
