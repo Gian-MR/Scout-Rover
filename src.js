@@ -44,6 +44,39 @@ const vehicles = [
 let steeringCommand = 0;
 let feedbackSpeed = 0;
 let feedbackAngle = 0;
+const start = performance.now();
+function duration(milliseconds) {
+  const seconds = Math.floor(milliseconds / 1000);
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(part => String(part).padStart(2, "0")).join(":");
+}
+const clock = () => duration(performance.now() - start);
+let testStarted = null;
+let testElapsed = 0;
+function updateTimers() {
+  $("time").textContent = clock();
+  $("testTime").textContent = duration(testElapsed + (testStarted === null ? 0 : performance.now() - testStarted));
+}
+$("timerToggle").onclick = () => {
+  if (testStarted === null) {
+    testStarted = performance.now();
+    $("timerToggle").textContent = "Pause timer";
+  } else {
+    testElapsed += performance.now() - testStarted;
+    testStarted = null;
+    $("timerToggle").textContent = "Resume timer";
+  }
+  $("timerReset").disabled = false;
+  updateTimers();
+};
+$("timerReset").onclick = () => {
+  testElapsed = 0;
+  testStarted = null;
+  $("timerToggle").textContent = "Start timer";
+  $("timerReset").disabled = true;
+  updateTimers();
+};
+setInterval(updateTimers, 250);
 const historyRanges = {Speed:[0,1], Altitude:[0,20], Steering:[-30,30], Battery:[0,100], Heading:[0,360]};
 function scaleLabels(min, max, unit) {
   return `<div class="scale-labels"><span>${max}${unit}</span><span>${min}${unit}</span></div>`;
