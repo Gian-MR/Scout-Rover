@@ -14,7 +14,7 @@
           <em>&</em> Rover</a
         >
         <nav aria-label="Station navigation">
-<a href="#overview">Overview</a><a href="#activity">Activity</a>
+<a href="#overview">Overview</a><a href="#workspace">Camera</a><a href="#activity">Activity</a>
         </nav>
         
       </div>
@@ -33,6 +33,77 @@
           </div>
         </div>
         <div class="fleet" id="fleet"></div>
+      </section>
+      <section id="workspace">
+        <div class="section-title">
+          <h2>Camera workspace</h2>
+        </div>
+        <div class="station">
+          <div class="viewer">
+            <div
+              id="screen"
+              class="screen"
+              role="button"
+              tabindex="0"
+              aria-label="Course view. Click to place a goal. Use arrow keys and Enter to place with keyboard."
+            >
+              <video id="video" muted autoplay playsinline></video
+              ><canvas id="overlay"></canvas>
+              <div class="hud">
+                <span id="feed">SIM FEED</span><span id="orientation">N ↑</span>
+              </div>
+              <div class="scale" id="frameLabel">SCOUT CAM / OVERHEAD</div>
+            </div>
+            <div class="viewbar">
+              <span
+                ><i data-icon="scan-line"></i
+                ><span id="trackLabel">Simulated rover</span></span
+              ><a
+                id="markerLink"
+                hidden
+                href="/rover-tag.svg"
+                target="_blank"
+                rel="noopener"
+                >Rover tag</a
+              ><button
+                id="expand"
+                title="Expand camera"
+                aria-label="Expand camera"
+              >
+                <i data-icon="maximize"></i>
+              </button>
+            </div>
+          </div>
+          <aside>
+            <h3>Mission controls</h3>
+            <div class="prompt" id="hint" role="status">
+              Tap the view to place a goal.
+            </div>
+            <div class="tools">
+              <button id="goal" aria-pressed="true">
+                <i data-icon="crosshair"></i>Set goal</button
+              ><button id="block" aria-pressed="false">
+                <i data-icon="brick-wall"></i>Obstacle
+              </button>
+            </div>
+            <dl>
+              <div>
+                <dt>Mission</dt>
+                <dd id="state">Standby</dd>
+              </div>
+              <div>
+                <dt>Goal position</dt>
+                <dd id="coords">—</dd>
+              </div>
+            </dl>
+            <button id="run" class="primary" disabled>
+              <i data-icon="play"></i>Run simulation</button
+            ><button id="clear" disabled>
+              <i data-icon="rotate-ccw"></i>Clear course
+            </button>
+          </aside>
+        </div>
+        <input id="file" type="file" accept="video/*" hidden />
       </section>
       <section id="activity">
         <div class="section-title">
