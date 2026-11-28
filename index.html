@@ -37,6 +37,14 @@
       <section id="workspace">
         <div class="section-title">
           <h2>Camera workspace</h2>
+          <div class="source">
+            <i data-icon="video"></i
+            ><select id="source" aria-label="Camera source">
+              <option value="demo">Simulated drone</option>
+              <option value="device">Device camera</option>
+              <option value="clip">Open video file…</option>
+            </select>
+          </div>
         </div>
         <div class="station">
           <div class="viewer">
@@ -113,6 +121,9 @@
         <ol id="events"></ol><button id="moreEvents" hidden aria-expanded="false">View all activity</button>
       </section>
     </main>
+    <script src="/vendor/aruco/cv.js"></script>
+    <script src="/vendor/aruco/aruco.js"></script>
+    <script src="/vendor/aruco/apriltag_36h11.js"></script>
     <script type="module" src="/src.js"></script>
   </body>
 </html>
