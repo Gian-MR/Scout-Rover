@@ -92,9 +92,16 @@ export function bindCamera(onSourceChange, draw) {
   setInterval(() => {
     if (source === "demo" || document.hidden) return;
     detected = detectRover(video);
-    $("trackLabel").textContent = detected
-      ? "Rover tag tracked"
-      : "Tracking lost · show rover tag";
+    renderTrackingStatus();
     draw();
   }, 150);
+}
+
+export function renderTrackingStatus(roverOnline) {
+  const label = $("trackLabel");
+  const [state, message] = source === "demo"
+    ? roverOnline ? ["simulated", "Simulated rover"] : ["offline", "Rover link offline"]
+    : detected ? ["tracked", "Rover tag tracked"] : ["searching", "Tracking lost · show rover tag"];
+  label.parentElement.dataset.state = state;
+  if (label.textContent !== message) label.textContent = message;
 }

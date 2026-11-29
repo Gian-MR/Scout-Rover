@@ -736,3 +736,17 @@ section{scroll-margin-top:76px}main{max-width:1650px}.heading{border-bottom:1px 
 #benchWheel path{stroke-width:revert-layer;vector-effect:none}
 #benchWheel path:first-of-type{stroke-width:8}#benchWheel path:last-of-type{stroke-width:5}
 #testResult{font-size:13px;line-height:1.6;color:var(--muted)}#testResult:empty{display:none}
+
+.tracking-status {
+  transition: color 180ms ease;
+}
+.tracking-status[data-state="tracked"] { color: #91efb4; }
+.tracking-status[data-state="searching"] { color: #ffc16e; }
+.tracking-status[data-state="offline"] { color: #ff9292; }
+.tracking-status[data-state="simulated"] { color: #a8c8ff; }
+@media (prefers-reduced-motion: reduce) {
+  .tracking-status { transition: none; }
+}
+
+.tools { flex-wrap: wrap; }
+.tools #removeBarrier { flex-basis: 100%; }

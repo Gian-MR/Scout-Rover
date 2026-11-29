@@ -3,7 +3,7 @@ import { createRoverTelemetry } from "./rover-telemetry.js";
 import { $, icon, icons } from "../../shared/dom.js";
 import { log } from "../session/activity.js";
 import { vehicles, bindFleet } from "../fleet/fleet.js";
-import { bindCamera, source, detected, video } from "../camera/camera.js";
+import { bindCamera, renderTrackingStatus, source, detected, video } from "../camera/camera.js";
 import { drawTag } from "../camera/tracker.js";
 const cols = 40,
   rows = 24;
@@ -16,12 +16,18 @@ let rover = { ...home },
   status = "Standby",
   keyboardPoint = null,
   heading = 32;
+let hoverPoint = null;
 let running = false;
 let steeringCommand = 0;
 const canvas = $("overlay");
 const screen = $("screen");
 const blocked = (x, y) =>
   barriers.some((p) => Math.abs(x - p.x) <= 1 && Math.abs(y - p.y) <= 1);
+function canPlaceBarrier(point) {
+  return ![rover, target].some(
+    (item) => item && Math.abs(item.x - point.x) <= 1 && Math.abs(item.y - point.y) <= 1,
+  );
+}
 function plan() {
   return planRoute({ rover, target, cols, rows, blocked });
 }
@@ -34,16 +40,25 @@ function draw() {
   ctx.scale(dpr, dpr);
   if (source !== "demo") drawTag(ctx, detected, video, w, h);
   const pos = (p) => [((p.x + 0.5) * w) / cols, ((p.y + 0.5) * h) / rows];
-  barriers.forEach((p) => {
-    const [x, y] = pos(p);
-    ctx.fillStyle = "#ff895e88";
-    ctx.fillRect(
-      x - (1.5 * w) / cols,
-      y - (1.5 * h) / rows,
-      (3 * w) / cols,
-      (3 * h) / rows,
-    );
-  });
+  function barrierRect(point) {
+    const [x, y] = pos(point);
+    return [x - (1.5 * w) / cols, y - (1.5 * h) / rows, (3 * w) / cols, (3 * h) / rows];
+  }
+  ctx.fillStyle = "#ff895e88";
+  barriers.forEach((point) => ctx.fillRect(...barrierRect(point)));
+  const preview = hoverPoint ?? keyboardPoint;
+  if (tool === "block" && preview) {
+    const allowed = canPlaceBarrier(preview);
+    const rect = barrierRect(preview);
+    ctx.save();
+    ctx.fillStyle = allowed ? "#ff895e50" : "#ff444455";
+    ctx.strokeStyle = allowed ? "#ffe0ca" : "#ff6666";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+    ctx.fillRect(...rect);
+    ctx.strokeRect(...rect);
+    ctx.restore();
+  }
   if (source === "demo" && vehicles[1].online) {
     ctx.beginPath();
     route.forEach((p, i) => ctx[i ? "lineTo" : "moveTo"](...pos(p)));
@@ -101,14 +116,8 @@ function update() {
     icon(running ? "circle-stop" : "play") +
     (running ? "Stop simulation" : "Run simulation");
   $("clear").disabled = !target && !barriers.length && !running;
-  $("trackLabel").textContent =
-    source === "demo"
-      ? vehicles[1].online
-        ? "Simulated rover"
-        : "Rover link offline"
-      : detected
-        ? "Rover tag tracked"
-        : "Tracking lost · show rover tag";
+  $("removeBarrier").disabled = barriers.length === 0;
+  renderTrackingStatus(vehicles[1].online);
   if (!running) steeringCommand = 0;
   if (vehicles[1].online) $("rover-3").textContent = String(Math.round(heading)).padStart(3, "0");
   icons($("run"));
@@ -132,29 +141,45 @@ function selectTool(t) {
   tool = t;
   $("goal").setAttribute("aria-pressed", t === "goal");
   $("block").setAttribute("aria-pressed", t === "block");
-  $("hint").textContent =
-    t === "goal"
-      ? "Tap the view to place a goal."
-      : "Tap the view to mark a blocked area.";
+  $("removeBarrier").setAttribute("aria-pressed", t === "remove");
+  $("hint").textContent = {
+    goal: "Tap the view to place a goal.",
+    block: "Tap the view to mark a blocked area.",
+    remove: "Tap a barrier to remove it.",
+  }[t];
+  draw();
 }
 function place(p) {
-  if (running) stop("Paused");
-  if (tool === "goal") {
+  if (tool === "remove") {
+    // Barriers are rendered in insertion order. Remove the topmost hit.
+    const index = barriers.findLastIndex(
+      (barrier) => Math.abs(barrier.x - p.x) <= 1 && Math.abs(barrier.y - p.y) <= 1,
+    );
+    if (index === -1) {
+      $("hint").textContent = "Choose a marked barrier.";
+      return;
+    }
+    if (running) stop("Paused");
+    barriers.splice(index, 1);
+    if (!barriers.length) {
+      selectTool("goal");
+      $("goal").focus({ preventScroll: true });
+    }
+    log("Obstacle removed");
+  } else if (tool === "goal") {
     if (blocked(p.x, p.y)) {
       $("hint").textContent = "Choose a goal outside the obstacle.";
       return;
     }
+    if (running) stop("Paused");
     target = p;
     log("Goal placed");
   } else {
-    if (
-      [rover, target]
-        .filter(Boolean)
-        .some((a) => Math.abs(a.x - p.x) <= 1 && Math.abs(a.y - p.y) <= 1)
-    ) {
+    if (!canPlaceBarrier(p)) {
       $("hint").textContent = "Keep the rover and goal clear.";
       return;
     }
+    if (running) stop("Paused");
     barriers.push(p);
     log("Obstacle marked");
   }
@@ -170,12 +195,25 @@ function place(p) {
   selectTool(tool);
   update();
 }
-screen.onclick = (e) => {
+function pointInView(e) {
   const r = screen.getBoundingClientRect();
-  place({
+  return {
     x: Math.min(cols - 1, Math.floor(((e.clientX - r.left) * cols) / r.width)),
     y: Math.min(rows - 1, Math.floor(((e.clientY - r.top) * rows) / r.height)),
-  });
+  };
+}
+screen.onclick = (event) => place(pointInView(event));
+screen.onpointermove = (event) => {
+  if (tool !== "block" || event.pointerType === "touch") return;
+  const point = pointInView(event);
+  if (point.x === hoverPoint?.x && point.y === hoverPoint?.y) return;
+  hoverPoint = point;
+  draw();
+};
+screen.onpointerleave = () => {
+  if (!hoverPoint) return;
+  hoverPoint = null;
+  draw();
 };
 screen.onkeydown = (e) => {
   const dirs = {
@@ -186,6 +224,7 @@ screen.onkeydown = (e) => {
   };
   if (!dirs[e.key] && !["Enter", " "].includes(e.key)) return;
   e.preventDefault();
+  hoverPoint = null;
   keyboardPoint ??= { x: 20, y: 12 };
   if (dirs[e.key]) {
     const [x, y] = dirs[e.key];
@@ -202,6 +241,7 @@ screen.onblur = () => {
 };
 $("goal").onclick = () => selectTool("goal");
 $("block").onclick = () => selectTool("block");
+$("removeBarrier").onclick = () => selectTool("remove");
 $("clear").onclick = () => {
   clearCourse();
   selectTool("goal");
