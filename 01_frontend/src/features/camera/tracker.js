@@ -1,3 +1,5 @@
+import { videoFit } from "./video-frame.js";
+
 const detector = new window.AR.Detector({ dictionaryName: "APRILTAG_36h11" });
 const frame = document.createElement("canvas");
 const context = frame.getContext("2d", { willReadFrequently: true });
@@ -22,14 +24,6 @@ export function detectAprilTag(video) {
     { x: 0, y: 0 },
   );
   return { corners, center };
-}
-
-function videoFit(video, w, h) {
-  if (!video.videoWidth || !video.videoHeight) return null;
-  const scale = Math.min(w / video.videoWidth, h / video.videoHeight);
-  const width = video.videoWidth * scale;
-  const height = video.videoHeight * scale;
-  return { left: (w - width) / 2, top: (h - height) / 2, width, height };
 }
 
 export function drawTag(ctx, detection, video, w, h) {
