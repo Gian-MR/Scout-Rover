@@ -55,17 +55,57 @@ function cameraRay(point, camera) {
   return [x, -y, 1];
 }
 
-export function estimateTagPosition(tag, side, camera) {
-  if (!tag || !side || !camera) return null;
+export function estimateTagPose(tag, side, camera) {
+  if (tag?.corners?.length !== 4 || !Number.isFinite(side) || side <= 0 || !camera) return null;
   const rays = tag.corners.map((corner) => cameraRay(corner, camera));
   if (rays.some((ray) => !ray)) return null;
-  const { bestError, bestTranslation } = solver.pose(
+  const { bestError, bestTranslation, bestRotation } = solver.pose(
     rays.map(([x, y]) => ({ x: x * focalLength, y: y * focalLength })),
   );
   if (!(bestError >= 0) || !bestTranslation?.every(Number.isFinite) || !(bestTranslation[2] > 0)) {
     return null;
   }
+  if (bestRotation?.length !== 3 || !bestRotation.every((row) => row.length === 3 && row.every(Number.isFinite))) {
+    return null;
+  }
 
   const [x, y, z] = bestTranslation;
-  return [x * side, -y * side, z * side];
+  // Flip the camera and tag Y axes from POSIT. Camera axes are right, down, away;
+  // tag axes are printed right, printed down (toward the rear), into the tag.
+  return {
+    position: [x * side, -y * side, z * side],
+    rotation: bestRotation.map(([a, b, c], row) => row === 1 ? [-a, b, -c] : [a, -b, c]),
+  };
+}
+
+export function estimateTagPosition(tag, side, camera) {
+  return estimateTagPose(tag, side, camera)?.position ?? null;
+}
+
+export function projectRoverFootprint(pose, camera, dimensions) {
+  if (!pose || !camera || !dimensions) return null;
+  const { width, front, rear } = dimensions;
+  if (![width, front, rear].every((value) => Number.isFinite(value) && value > 0)) return null;
+  const halfWidth = width / 2;
+  const corners = [
+    [-halfWidth, -front],
+    [halfWidth, -front],
+    [halfWidth, rear],
+    [-halfWidth, rear],
+  ];
+  const projected = corners.map(([right, back]) => {
+    // The measured footprint is coplanar with the tag and centered across its width.
+    const [x, y, z] = pose.rotation.map(
+      ([columnRight, columnBack], row) => pose.position[row] + columnRight * right + columnBack * back,
+    );
+    if (!(z > 0)) return null;
+    const [imageX, imageY] = distort(x / z, y / z, camera.distortion);
+    return {
+      x: (camera.fx * imageX + camera.cx) / camera.width,
+      y: (camera.fy * imageY + camera.cy) / camera.height,
+    };
+  });
+  return projected.every((point) => point && Number.isFinite(point.x) && Number.isFinite(point.y))
+    ? projected
+    : null;
 }
