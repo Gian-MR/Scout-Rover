@@ -1,14 +1,13 @@
 import { env, InferenceSession, Tensor } from "onnxruntime-web/wasm";
-import detectionModelUrl from "../models/yolo26n.onnx?url";
+import detectionModelUrl from "../models/rc-car-yolo26n-mae148-v5.onnx?url";
 import wasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
 import wasmModuleUrl from "onnxruntime-web/ort-wasm-simd-threaded.mjs?url";
 
 const modelSize = 640;
 const planeSize = modelSize * modelSize;
 const inputShape = [1, 3, modelSize, modelSize];
-// YOLO26n is trained on COCO. An RC truck can land in either vehicle class.
-const vehicleClasses = new Set([2, 7]);
-// The supplied rover photo scores below common COCO thresholds in this stock model.
+// The detector exports one class, rc_car, with ID 0.
+const rcCarClassId = 0;
 const minimumConfidence = 0.1;
 const inputPixels = new Float32Array(3 * planeSize);
 const clamp = (number) => Math.min(1, Math.max(0, number));
@@ -37,7 +36,7 @@ function boxesInVideo(output, { left, top, width, height }) {
     const y2 = output[row + 3];
     const confidence = output[row + 4];
     const classId = output[row + 5];
-    if (!(confidence >= minimumConfidence) || !vehicleClasses.has(classId)) continue;
+    if (!(confidence >= minimumConfidence) || classId !== rcCarClassId) continue;
 
     const x = clamp((x1 - left) / width);
     const y = clamp((y1 - top) / height);
@@ -47,7 +46,7 @@ function boxesInVideo(output, { left, top, width, height }) {
       boxes.push({ x, y, width: boxWidth, height: boxHeight, confidence });
     }
   }
-  // A single vehicle can receive both car and truck labels.
+  // Keep the higher-confidence box when predictions nearly coincide.
   const distinct = [];
   for (const box of boxes.sort((a, b) => b.confidence - a.confidence)) {
     if (!distinct.some((other) => overlap(box, other) > 0.75)) distinct.push(box);
