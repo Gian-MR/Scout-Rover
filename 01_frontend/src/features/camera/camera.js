@@ -1,17 +1,20 @@
 import { $ } from "../../shared/dom.js";
 import { log } from "../session/activity.js";
-import { detectRover } from "./tracker.js";
+import { detectAprilTag } from "./tracker.js";
+import { bindTagTelemetry } from "./tag-telemetry.js";
 export let source = "demo";
 export let detected = null;
 const screen = $("screen");
 export const video = $("video");
+const tagTelemetry = bindTagTelemetry();
 let stream = null,
   clipURL = "",
-  sourceVersion = 0;
+  sourceVersion = 0,
+  lastFrameTime = null;
 
 export function bindCamera(onSourceChange, draw) {
   function release() {
-    detected = null;
+    detected = lastFrameTime = null;
     stream?.getTracks().forEach((t) => t.stop());
     stream = null;
     video.pause();
@@ -24,6 +27,7 @@ export function bindCamera(onSourceChange, draw) {
   function showSource(s) {
     release();
     source = s;
+    tagTelemetry.changeSource(s);
     $("markerLink").hidden = s === "demo";
     $("source").value = s;
     screen.classList.toggle("live", s !== "demo");
@@ -91,7 +95,14 @@ export function bindCamera(onSourceChange, draw) {
   };
   setInterval(() => {
     if (source === "demo" || document.hidden) return;
-    detected = detectRover(video);
+    const now = performance.now();
+    if (video.readyState >= 2 && video.currentTime !== lastFrameTime) {
+      lastFrameTime = video.currentTime;
+      detected = detectAprilTag(video);
+      tagTelemetry.update(detected, video, now);
+    } else {
+      detected = tagTelemetry.refresh(now);
+    }
     renderTrackingStatus();
     draw();
   }, 150);

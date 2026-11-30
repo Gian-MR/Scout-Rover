@@ -750,3 +750,92 @@ section{scroll-margin-top:76px}main{max-width:1650px}.heading{border-bottom:1px 
 
 .tools { flex-wrap: wrap; }
 .tools #removeBarrier { flex-basis: 100%; }
+
+.tag-telemetry {
+  margin-top: 32px;
+}
+.tag-status {
+  color: var(--muted);
+  font-size: 13px;
+  text-align: right;
+}
+.tag-readouts {
+  border-block: 1px solid var(--line);
+  display: grid;
+  gap: 24px 32px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  padding: 18px 0;
+}
+.tag-readouts h3 {
+  font-size: 14px;
+  margin: 0;
+}
+.tag-readouts dl {
+  margin: 8px 0 0;
+}
+.tag-readouts dl div {
+  align-items: baseline;
+  gap: 12px;
+}
+.tag-readouts dd {
+  font: 12px var(--mono);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.tag-setup {
+  padding-block: 14px;
+}
+.tag-setup summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: 14px;
+}
+.tag-setup form {
+  max-width: 740px;
+}
+.tag-setup p,
+.tag-setup small {
+  color: var(--muted);
+  line-height: 1.5;
+  font-size: 13px;
+}
+.tag-setup fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 12px;
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.tag-setup label {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  font-size: 13px;
+  min-width: 0;
+}
+.tag-intrinsics {
+  grid-column: 1 / -1;
+}
+.tag-setup input,
+.tag-setup textarea {
+  font: 13px var(--mono);
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  min-width: 0;
+  min-height: 40px;
+}
+.tag-setup textarea {
+  resize: vertical;
+}
+.tag-setup :is(input, textarea, summary):focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 3px;
+}
+.tag-setup button {
+  justify-self: start;
+}
