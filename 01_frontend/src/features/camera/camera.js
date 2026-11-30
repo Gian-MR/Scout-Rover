@@ -1,20 +1,38 @@
 import { $ } from "../../shared/dom.js";
 import { log } from "../session/activity.js";
-import { detectAprilTag } from "./tracker.js";
+import { createCarTracking } from "./car-tracking.js";
+import { drawCarBoxes } from "./car-overlay.js";
+import { detectAprilTag, drawTag } from "./tracker.js";
 import { bindTagTelemetry } from "./tag-telemetry.js";
 export let source = "demo";
 export let detected = null;
 const screen = $("screen");
 export const video = $("video");
 const tagTelemetry = bindTagTelemetry();
+let carTracking;
 let stream = null,
   clipURL = "",
   sourceVersion = 0,
   lastFrameTime = null;
 
 export function bindCamera(onSourceChange, draw) {
+  const carStatus = $("carDetectionStatus");
+  carTracking = createCarTracking((state, boxes) => {
+    const message = {
+      waiting: "Car detection waiting for video",
+      loading: "Loading car detector",
+      searching: "Searching for vehicles",
+      found: boxes.length === 1 ? "Vehicle candidate detected" : boxes.length + " vehicle candidates detected",
+      unavailable: "Car detection unavailable",
+    }[state];
+    carStatus.dataset.state = state;
+    if (carStatus.textContent !== message) carStatus.textContent = message;
+    draw();
+  });
+
   function release() {
     detected = lastFrameTime = null;
+    carTracking.reset();
     stream?.getTracks().forEach((t) => t.stop());
     stream = null;
     video.pause();
@@ -29,6 +47,7 @@ export function bindCamera(onSourceChange, draw) {
     source = s;
     tagTelemetry.changeSource(s);
     $("markerLink").hidden = s === "demo";
+    carStatus.hidden = s === "demo";
     $("source").value = s;
     screen.classList.toggle("live", s !== "demo");
     $("feed").textContent = {
@@ -93,6 +112,9 @@ export function bindCamera(onSourceChange, draw) {
       $("hint").textContent = "Fullscreen is unavailable in this browser.";
     }
   };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) carTracking.reset();
+  });
   setInterval(() => {
     if (source === "demo" || document.hidden) return;
     const now = performance.now();
@@ -100,12 +122,20 @@ export function bindCamera(onSourceChange, draw) {
       lastFrameTime = video.currentTime;
       detected = detectAprilTag(video);
       tagTelemetry.update(detected, video, now);
+      void carTracking.sample(video, now);
     } else {
       detected = tagTelemetry.refresh(now);
+      carTracking.expire(now);
     }
     renderTrackingStatus();
     draw();
   }, 150);
+}
+
+export function drawCameraOverlays(ctx, width, height) {
+  if (source === "demo") return;
+  if (carTracking) drawCarBoxes(ctx, carTracking.boxes, video, width, height);
+  drawTag(ctx, detected, video, width, height);
 }
 
 export function renderTrackingStatus(roverOnline) {

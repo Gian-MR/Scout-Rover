@@ -67,10 +67,14 @@
               <div class="scale" id="frameLabel">SCOUT CAM / OVERHEAD</div>
             </div>
             <div class="viewbar">
-              <span class="tracking-status" role="status"
-                ><i data-icon="scan-line"></i
-                ><span id="trackLabel">Simulated rover</span></span
-              ><a
+              <div class="camera-statuses">
+                <span class="tracking-status" role="status"
+                  ><i data-icon="scan-line"></i
+                  ><span id="trackLabel">Simulated rover</span></span
+                >
+                <span id="carDetectionStatus" class="car-detection-status" data-state="waiting" role="status" hidden>Car detection waiting for video</span>
+              </div>
+              <a
                 id="markerLink"
                 hidden
                 href="/rover-tag.svg"

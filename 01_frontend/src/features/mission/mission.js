@@ -3,8 +3,7 @@ import { createRoverTelemetry } from "./rover-telemetry.js";
 import { $, icon, icons } from "../../shared/dom.js";
 import { log } from "../session/activity.js";
 import { vehicles, bindFleet } from "../fleet/fleet.js";
-import { bindCamera, renderTrackingStatus, source, detected, video } from "../camera/camera.js";
-import { drawTag } from "../camera/tracker.js";
+import { bindCamera, drawCameraOverlays, renderTrackingStatus, source } from "../camera/camera.js";
 const cols = 40,
   rows = 24;
 const home = { x: 11, y: 15 };
@@ -38,7 +37,7 @@ function draw() {
   canvas.height = Math.round(h * dpr);
   const ctx = canvas.getContext("2d");
   ctx.scale(dpr, dpr);
-  if (source !== "demo") drawTag(ctx, detected, video, w, h);
+  drawCameraOverlays(ctx, w, h);
   const pos = (p) => [((p.x + 0.5) * w) / cols, ((p.y + 0.5) * h) / rows];
   function barrierRect(point) {
     const [x, y] = pos(point);

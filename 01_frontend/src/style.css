@@ -421,8 +421,24 @@ section {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   color: var(--muted);
   font-size: 12px;
+}
+.camera-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.viewbar > a {
+  flex-shrink: 0;
+}
+.car-detection-status[data-state="found"] {
+  color: #8bc5ff;
+}
+.car-detection-status[data-state="unavailable"] {
+  color: #ff9292;
 }
 .viewbar button {
   border: 0;
