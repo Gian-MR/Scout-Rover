@@ -47,18 +47,19 @@ export async function createRcCarDetector() {
   await request({ type: "initialize" });
 
   return {
-    async detect(video) {
-      const { videoWidth, videoHeight } = video;
-      if (!videoWidth || !videoHeight || video.readyState < 2) return [];
+    async detect(source) {
+      const sourceWidth = source.videoWidth ?? source.width;
+      const sourceHeight = source.videoHeight ?? source.height;
+      if (!sourceWidth || !sourceHeight || (source.readyState ?? 2) < 2) return [];
 
-      const scale = modelSize / Math.max(videoWidth, videoHeight);
-      const width = Math.max(1, Math.round(videoWidth * scale));
-      const height = Math.max(1, Math.round(videoHeight * scale));
+      const scale = modelSize / Math.max(sourceWidth, sourceHeight);
+      const width = Math.max(1, Math.round(sourceWidth * scale));
+      const height = Math.max(1, Math.round(sourceHeight * scale));
       const left = Math.floor((modelSize - width) / 2);
       const top = Math.floor((modelSize - height) / 2);
       context.fillStyle = "#727272";
       context.fillRect(0, 0, modelSize, modelSize);
-      context.drawImage(video, left, top, width, height);
+      context.drawImage(source, left, top, width, height);
 
       const { data: pixels } = context.getImageData(0, 0, modelSize, modelSize);
       return request({ type: "detect", pixels, content: { left, top, width, height } }, [

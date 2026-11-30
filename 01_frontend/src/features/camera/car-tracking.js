@@ -1,58 +1,92 @@
+import { createRoverAssociation } from "./rover-association.js";
+import { detectAprilTag } from "./tracker.js";
+
 const sampleInterval = 250;
-const staleAfter = 1000;
+const maxFrameAge = 1000;
+const maxSampleWidth = 640;
 
 export function createCarTracking(onChange) {
+  const association = createRoverAssociation();
+  const frame = document.createElement("canvas");
+  const context = frame.getContext("2d");
   let detector = null;
   let generation = 0;
   let inFlight = false;
   let state = "waiting";
   let lastFrameAt = null;
   let lastSampleAt = -Infinity;
-  let boxes = [];
+  let lastSampleTime = null;
+  let displayed = association.observation;
 
-  function show(nextState, nextBoxes = []) {
-    if (state === nextState && boxes.length === 0 && nextBoxes.length === 0) return;
+  function show(nextState, observation = association.observation) {
+    if (state === nextState && displayed === observation) return;
     state = nextState;
-    boxes = nextBoxes;
-    onChange(state, boxes);
+    displayed = observation;
+    onChange(state, observation);
   }
 
   function reset() {
     generation++;
     lastFrameAt = null;
     lastSampleAt = -Infinity;
+    lastSampleTime = null;
+    association.reset();
     show("waiting");
+  }
+
+  function expire(now) {
+    const observation = association.expire(now);
+    if (observation !== displayed) show(observation.state, observation);
   }
 
   return {
     reset,
-    get boxes() {
-      return boxes;
-    },
-    expire(now) {
-      if (lastFrameAt != null && now - lastFrameAt > staleAfter && state !== "unavailable") {
-        reset();
-      }
+    expire,
+    get observation() {
+      return association.observation;
     },
     async sample(video, now) {
       lastFrameAt = now;
+      expire(now);
       if (inFlight || state === "unavailable" || now - lastSampleAt < sampleInterval) return;
       const sampledGeneration = generation;
       inFlight = true;
-      lastSampleAt = now;
       try {
         if (!detector) {
           show("loading");
           const { createRcCarDetector } = await import("../../../../vision/inference/rc-car-detector.js");
           detector = await createRcCarDetector();
         }
-        if (generation !== sampledGeneration || video.readyState < 2) return;
-        const detections = await detector.detect(video);
+        const sampledAt = performance.now();
+        const { videoWidth, videoHeight, currentTime, readyState } = video;
+        if (
+          generation !== sampledGeneration || readyState < 2 || !videoWidth || !videoHeight ||
+          sampledAt - lastFrameAt > maxFrameAge || lastSampleTime === currentTime
+        ) return;
+
+        const scale = Math.min(1, maxSampleWidth / videoWidth);
+        const width = Math.max(1, Math.round(videoWidth * scale));
+        const height = Math.max(1, Math.round(videoHeight * scale));
+        if (frame.width !== width || frame.height !== height) {
+          frame.width = width;
+          frame.height = height;
+        }
+        // Both detectors read this snapshot before the next video frame can affect the match.
+        context.drawImage(video, 0, 0, width, height);
+        lastSampleAt = sampledAt;
+        lastSampleTime = currentTime;
+        const tag = detectAprilTag(frame);
+        const boxes = await detector.detect(frame);
         if (generation !== sampledGeneration) return;
-        show(detections.length ? "found" : "searching", detections);
+        association.expire(performance.now());
+        const observation = association.update(boxes, tag, sampledAt);
+        show(observation.state, observation);
       } catch {
         detector = null;
-        if (generation === sampledGeneration) show("unavailable");
+        if (generation === sampledGeneration) {
+          association.reset();
+          show("unavailable");
+        }
       } finally {
         inFlight = false;
       }

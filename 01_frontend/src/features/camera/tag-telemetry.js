@@ -1,5 +1,12 @@
 import { $ } from "../../shared/dom.js";
-import { cameraIntrinsics, estimateTagPosition, parseCalibration } from "./tag-pose.js";
+import {
+  cameraIntrinsics,
+  estimateTagPose,
+  estimateTagPosition,
+  parseCalibration,
+  projectRoverFootprint,
+} from "./tag-pose.js";
+import { getTagHeading } from "./tracker.js";
 
 const degrees = (radians) => radians * 180 / Math.PI;
 const angle = (radians) => Number(degrees(radians).toFixed(1)).toFixed(1) + "°";
@@ -16,6 +23,22 @@ export function bindTagTelemetry() {
   let latest = null;
   let position = null;
   let lastSeen = null;
+  let rover = null;
+  let roverGeometry = null;
+  let activeVideo = null;
+
+  function updateRoverGeometry() {
+    roverGeometry = null;
+    if (!rover?.tag || !activeVideo) return;
+    const heading = getTagHeading(rover.tag);
+    let outline = null;
+    if (settings?.footprint) {
+      const camera = cameraIntrinsics(settings.calibration, activeVideo.videoWidth, activeVideo.videoHeight);
+      const pose = estimateTagPose(rover.tag, settings.roverSide, camera);
+      outline = projectRoverFootprint(pose, camera, settings.footprint);
+    }
+    roverGeometry = { heading, outline };
+  }
 
   setup.onsubmit = (event) => {
     event.preventDefault();
@@ -26,13 +49,20 @@ export function bindTagTelemetry() {
       if (!Number.isFinite(roverSide) || roverSide <= 0) {
         throw new Error("Enter a positive rover tag size.");
       }
-      settings = { calibration, roverSide };
+      const measurements = ["roverWidth", "roverFront", "roverRear"].map((name) => values.get(name));
+      const [width, front, rear] = measurements.map(Number);
+      const hasFootprint = measurements.some((value) => value !== "");
+      if (hasFootprint && ![width, front, rear].every((value) => Number.isFinite(value) && value > 0)) {
+        throw new Error("Enter a positive width, front distance, and rear distance, or leave all three blank.");
+      }
+      settings = { calibration, roverSide, footprint: hasFootprint ? { width, front, rear } : null };
       note.textContent = "Calibration applied to this feed.";
     } catch (error) {
       settings = null;
       note.textContent = error instanceof SyntaxError ? "Enter a valid JSON calibration profile." : error.message;
     }
     position = null;
+    updateRoverGeometry();
     render(performance.now());
   };
 
@@ -41,12 +71,20 @@ export function bindTagTelemetry() {
       Math.atan2(position[0], position[2]),
       Math.atan2(-position[1], Math.hypot(position[0], position[2])),
     ].map(angle).join(" / ");
+    const heading = roverGeometry?.heading;
+    const headingDegrees = heading && degrees(Math.atan2(
+      (heading.to.x - heading.from.x) * activeVideo.videoWidth,
+      (heading.from.y - heading.to.y) * activeVideo.videoHeight,
+    ));
     const values = {
-      status: source === "demo" ? "Choose a camera or video" : latest ? "Tracking rover" : "Searching for rover tag",
+      status: source === "demo" ? "Choose a camera or video" : latest ? "Tag 0 visible" : "Searching for rover tag",
       image: latest && [latest.center.x, latest.center.y].map((n) => Math.round(n * 100) + "%").join(" / "),
       age: lastSeen == null ? null : (Math.max(0, now - lastSeen) / 1000).toFixed(1) + " s",
+      confidence: rover?.box ? Math.round(rover.box.confidence * 100) + "%" : null,
+      heading: heading ? ((Math.round(headingDegrees) + 360) % 360) + "°" : null,
       range: position && Math.hypot(...position).toFixed(2) + " m",
       bearing,
+      xyz: position && position.map((n) => n.toFixed(2)).join(" / ") + " m",
     };
     for (const [key, el] of fields) {
       const value = values[key] ?? "—";
@@ -54,13 +92,29 @@ export function bindTagTelemetry() {
     }
   }
 
+  function resetObservation(now) {
+    latest = position = lastSeen = null;
+    rover = roverGeometry = activeVideo = null;
+    render(now);
+  }
+
   return {
+    resetObservation,
+    get roverGeometry() {
+      return roverGeometry;
+    },
+    setRover(observation, video, now) {
+      rover = observation;
+      activeVideo = video;
+      updateRoverGeometry();
+      render(now);
+    },
     changeSource(next) {
       source = next;
-      settings = latest = position = lastSeen = null;
+      settings = null;
       setup.querySelector("fieldset").disabled = next === "demo";
-      note.textContent = next === "demo" ? "Select a camera or video to calibrate." : "Apply calibration for this feed to enable range and bearing.";
-      render(performance.now());
+      note.textContent = next === "demo" ? "Select a camera or video to calibrate." : "Apply calibration for camera-relative measurements.";
+      resetObservation(performance.now());
     },
     update(tag, video, now) {
       latest = tag;

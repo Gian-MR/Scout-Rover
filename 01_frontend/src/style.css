@@ -434,9 +434,13 @@ section {
 .viewbar > a {
   flex-shrink: 0;
 }
-.car-detection-status[data-state="found"] {
+.car-detection-status[data-state="confirmed"] {
+  color: #a1ffca;
+}
+.car-detection-status[data-state="coasting"] {
   color: #8bc5ff;
 }
+.car-detection-status[data-state="lost"],
 .car-detection-status[data-state="unavailable"] {
   color: #ff9292;
 }
@@ -833,6 +837,9 @@ section{scroll-margin-top:76px}main{max-width:1650px}.heading{border-bottom:1px 
 }
 .tag-intrinsics {
   grid-column: 1 / -1;
+}
+.tag-setup fieldset > p {
+  margin: 4px 0 0;
 }
 .tag-setup input,
 .tag-setup textarea {

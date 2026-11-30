@@ -1,29 +1,104 @@
 import { videoFit } from "./video-frame.js";
 
-export function drawCarBoxes(ctx, boxes, video, canvasWidth, canvasHeight) {
-  if (!boxes.length) return;
+export function drawRoverTrack(ctx, observation, geometry, video, canvasWidth, canvasHeight) {
+  if (!observation || (!observation.box && !observation.candidates.length)) return;
   const frame = videoFit(video, canvasWidth, canvasHeight);
   if (!frame) return;
 
   ctx.save();
+  ctx.beginPath();
+  ctx.rect(frame.left, frame.top, frame.width, frame.height);
+  ctx.clip();
+  ctx.lineJoin = "round";
   ctx.font = "600 12px system-ui, sans-serif";
   ctx.textBaseline = "middle";
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = "#8bc5ff";
-  for (const { x, y, width, height, confidence } of boxes) {
-    const left = frame.left + x * frame.width;
-    const top = frame.top + y * frame.height;
-    ctx.strokeRect(left, top, width * frame.width, height * frame.height);
-
-    const label = `Vehicle candidate ${Math.round(confidence * 100)}%`;
-    const labelHeight = 20;
-    const labelWidth = Math.min(ctx.measureText(label).width + 12, canvasWidth);
-    const labelLeft = Math.max(0, Math.min(left, canvasWidth - labelWidth));
-    const labelTop = top >= labelHeight ? top - labelHeight : top;
-    ctx.fillStyle = "#8bc5ff";
-    ctx.fillRect(labelLeft, labelTop, labelWidth, labelHeight);
-    ctx.fillStyle = "#0a151e";
-    ctx.fillText(label, labelLeft + 6, labelTop + labelHeight / 2, labelWidth - 12);
+  for (const candidate of observation.candidates) {
+    drawDetection(ctx, frame, candidate, "#ff7474");
+  }
+  if (observation.box) {
+    const coasting = observation.state === "coasting";
+    drawDetection(
+      ctx, frame, observation.box, coasting ? "#8bc5ff" : "#a1ffca",
+      coasting ? null : geometry, coasting,
+    );
   }
   ctx.restore();
+}
+
+function drawDetection(ctx, frame, box, color, geometry, dashed = false) {
+  const toCanvas = ({ x, y }) => ({
+    x: frame.left + x * frame.width,
+    y: frame.top + y * frame.height,
+  });
+  const { x: left, y: top } = toCanvas(box);
+  const width = box.width * frame.width;
+  const height = box.height * frame.height;
+  const corners = geometry?.outline?.map(toCanvas);
+  const trace = () => {
+    ctx.beginPath();
+    if (corners) {
+      ctx.moveTo(corners[0].x, corners[0].y);
+      for (const point of corners.slice(1)) ctx.lineTo(point.x, point.y);
+      ctx.closePath();
+    } else {
+      ctx.rect(left, top, width, height);
+    }
+  };
+
+  if (dashed) ctx.setLineDash([5, 4]);
+  trace();
+  ctx.strokeStyle = "#08120e";
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (geometry?.heading) {
+    const start = toCanvas(geometry.heading.from);
+    const direction = toCanvas(geometry.heading.to);
+    const end = corners ? {
+      x: (corners[0].x + corners[1].x) / 2,
+      y: (corners[0].y + corners[1].y) / 2,
+    } : null;
+    const dx = (end ?? direction).x - start.x;
+    const dy = (end ?? direction).y - start.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > 0) {
+      const angle = Math.atan2(dy, dx);
+      const length = end ? distance : Math.max(12, Math.max(width, height) * 0.42);
+      const head = Math.min(10, length * 0.4);
+      const x = start.x + length * Math.cos(angle);
+      const y = start.y + length * Math.sin(angle);
+      ctx.beginPath();
+      ctx.moveTo(start.x, start.y);
+      ctx.lineTo(x, y);
+      for (const side of [-1, 1]) {
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - head * Math.cos(angle + side * 0.55), y - head * Math.sin(angle + side * 0.55));
+      }
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "#08120e";
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+  }
+
+  const label = `Car confidence ${Math.round(box.confidence * 100)}%`;
+  const labelHeight = 20;
+  const labelWidth = Math.min(ctx.measureText(label).width + 12, frame.width);
+  if (labelWidth > 12 && frame.height >= labelHeight) {
+    const labelLeft = corners ? Math.min(...corners.map((point) => point.x)) : left;
+    const labelTop = corners ? Math.min(...corners.map((point) => point.y)) : top;
+    const x = Math.max(frame.left, Math.min(labelLeft, frame.left + frame.width - labelWidth));
+    const y = Math.max(frame.top, Math.min(labelTop - labelHeight - 3, frame.top + frame.height - labelHeight));
+    ctx.fillStyle = "#08120e";
+    ctx.fillRect(x, y, labelWidth, labelHeight);
+    ctx.fillStyle = color;
+    ctx.fillText(label, x + 6, y + labelHeight / 2, labelWidth - 12);
+  }
 }

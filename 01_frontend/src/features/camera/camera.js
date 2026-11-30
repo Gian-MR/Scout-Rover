@@ -1,7 +1,7 @@
 import { $ } from "../../shared/dom.js";
 import { log } from "../session/activity.js";
 import { createCarTracking } from "./car-tracking.js";
-import { drawCarBoxes } from "./car-overlay.js";
+import { drawRoverTrack } from "./car-overlay.js";
 import { detectAprilTag, drawTag } from "./tracker.js";
 import { bindTagTelemetry } from "./tag-telemetry.js";
 export let source = "demo";
@@ -17,22 +17,30 @@ let stream = null,
 
 export function bindCamera(onSourceChange, draw) {
   const carStatus = $("carDetectionStatus");
-  carTracking = createCarTracking((state, boxes) => {
+  carTracking = createCarTracking((state, observation) => {
     const message = {
-      waiting: "Car detection waiting for video",
-      loading: "Loading car detector",
-      searching: "Searching for vehicles",
-      found: boxes.length === 1 ? "Vehicle candidate detected" : boxes.length + " vehicle candidates detected",
-      unavailable: "Car detection unavailable",
+      waiting: "Rover tracker waiting for video",
+      loading: "Loading rover detector",
+      searching: observation.candidates.length ? "Car detected · tag unconfirmed" : "Waiting for a car and its tag",
+      confirmed: "Rover confirmed",
+      coasting: "Tag temporarily lost · following last match",
+      lost: observation.candidates.length ? "Rover track lost · car unconfirmed" : "Confirmed rover track lost",
+      unavailable: "Rover detector unavailable",
     }[state];
     carStatus.dataset.state = state;
     if (carStatus.textContent !== message) carStatus.textContent = message;
+    tagTelemetry.setRover(observation, video, performance.now());
     draw();
   });
 
-  function release() {
+  function resetTracking() {
     detected = lastFrameTime = null;
     carTracking.reset();
+    tagTelemetry.resetObservation(performance.now());
+  }
+
+  function release() {
+    resetTracking();
     stream?.getTracks().forEach((t) => t.stop());
     stream = null;
     video.pause();
@@ -113,12 +121,15 @@ export function bindCamera(onSourceChange, draw) {
     }
   };
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) carTracking.reset();
+    if (document.hidden) resetTracking();
   });
+  video.addEventListener("seeking", resetTracking);
+  video.addEventListener("resize", resetTracking);
   setInterval(() => {
     if (source === "demo" || document.hidden) return;
     const now = performance.now();
-    if (video.readyState >= 2 && video.currentTime !== lastFrameTime) {
+    if (!video.seeking && video.readyState >= 2 && video.currentTime !== lastFrameTime) {
+      if (lastFrameTime !== null && video.currentTime < lastFrameTime) resetTracking();
       lastFrameTime = video.currentTime;
       detected = detectAprilTag(video);
       tagTelemetry.update(detected, video, now);
@@ -134,7 +145,9 @@ export function bindCamera(onSourceChange, draw) {
 
 export function drawCameraOverlays(ctx, width, height) {
   if (source === "demo") return;
-  if (carTracking) drawCarBoxes(ctx, carTracking.boxes, video, width, height);
+  if (carTracking) {
+    drawRoverTrack(ctx, carTracking.observation, tagTelemetry.roverGeometry, video, width, height);
+  }
   drawTag(ctx, detected, video, width, height);
 }
 
