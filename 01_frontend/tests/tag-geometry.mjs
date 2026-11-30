@@ -23,9 +23,9 @@ globalThis.document = {
     }),
   }),
 };
-const { detectAprilTag, getTagHeading } = await import("../src/features/camera/tracker.js");
+const { detectAprilTag, getTagHeading } = await import("../../vision/apriltag/detect-tag.js");
 const { estimateTagPose, estimateTagPosition, projectRoverFootprint } = await import(
-  "../src/features/camera/tag-pose.js"
+  "../../vision/apriltag/tag-pose.js"
 );
 
 function roverTagCanvas() {

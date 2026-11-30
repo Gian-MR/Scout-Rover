@@ -5,8 +5,8 @@ import {
   estimateTagPosition,
   parseCalibration,
   projectRoverFootprint,
-} from "./tag-pose.js";
-import { getTagHeading } from "./tracker.js";
+} from "../../../../vision/apriltag/tag-pose.js";
+import { getTagHeading } from "../../../../vision/apriltag/detect-tag.js";
 
 const degrees = (radians) => radians * 180 / Math.PI;
 const angle = (radians) => Number(degrees(radians).toFixed(1)).toFixed(1) + "°";

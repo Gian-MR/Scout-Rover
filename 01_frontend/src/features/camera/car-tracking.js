@@ -1,5 +1,5 @@
-import { createRoverAssociation } from "./rover-association.js";
-import { detectAprilTag } from "./tracker.js";
+import { createRoverAssociation } from "../../../../vision/rover-association.js";
+import { detectAprilTag } from "../../../../vision/apriltag/detect-tag.js";
 
 const sampleInterval = 250;
 const maxFrameAge = 1000;
@@ -54,7 +54,7 @@ export function createCarTracking(onChange) {
       try {
         if (!detector) {
           show("loading");
-          const { createRcCarDetector } = await import("../../../../vision/inference/rc-car-detector.js");
+          const { createRcCarDetector } = await import("../../../../vision/yolo/inference/rc-car-detector.js");
           detector = await createRcCarDetector();
         }
         const sampledAt = performance.now();
