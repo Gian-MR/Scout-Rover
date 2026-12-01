@@ -8,6 +8,7 @@ import {
 } from "../../../../vision/apriltag/tag-pose.js";
 import { getTagHeading } from "../../../../vision/apriltag/detect-tag.js";
 
+const iphone18ProIntrinsics = '{"width":3840,"height":2880,"fx":2740,"fy":2740,"cx":1920,"cy":1440,"distortion":[0,0,0,0,0]}';
 const degrees = (radians) => radians * 180 / Math.PI;
 const angle = (radians) => Number(degrees(radians).toFixed(1)).toFixed(1) + "°";
 
@@ -39,6 +40,11 @@ export function bindTagTelemetry() {
     }
     roverGeometry = { heading, outline };
   }
+
+  $("applyIPhoneCalibration").onclick = () => {
+    setup.elements.namedItem("intrinsics").value = iphone18ProIntrinsics;
+    setup.requestSubmit();
+  };
 
   setup.onsubmit = (event) => {
     event.preventDefault();
