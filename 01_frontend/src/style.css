@@ -819,6 +819,14 @@ section{scroll-margin-top:76px}main{max-width:1650px}.heading{border-bottom:1px 
   line-height: 1.5;
   font-size: 13px;
 }
+#tagCalibrationStatus[data-state="active"] {
+  color: #91efb4;
+  font-weight: 600;
+}
+#tagCalibrationStatus[data-state="error"] {
+  color: #ff9292;
+  font-weight: 600;
+}
 .tag-setup fieldset {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));

@@ -28,6 +28,21 @@ export function bindTagTelemetry() {
   let roverGeometry = null;
   let activeVideo = null;
 
+  function setCalibrationStatus(state, message) {
+    if (note.dataset.state !== state) note.dataset.state = state;
+    if (note.textContent !== message) note.textContent = message;
+  }
+
+  function calibrationForVideo(video) {
+    if (!settings) return null;
+    const { videoWidth, videoHeight } = video;
+    const camera = cameraIntrinsics(settings.calibration, videoWidth, videoHeight);
+    if (camera) setCalibrationStatus("active", "Calibration active for this feed.");
+    else if (!videoWidth || !videoHeight) setCalibrationStatus("waiting", "Waiting for video.");
+    else setCalibrationStatus("error", "Calibration aspect ratio differs from the video.");
+    return camera;
+  }
+
   function updateRoverGeometry() {
     roverGeometry = null;
     if (!rover?.tag || !activeVideo) return;
@@ -62,10 +77,10 @@ export function bindTagTelemetry() {
         throw new Error("Enter a positive width, front distance, and rear distance, or leave all three blank.");
       }
       settings = { calibration, roverSide, footprint: hasFootprint ? { width, front, rear } : null };
-      note.textContent = "Calibration applied to this feed.";
+      calibrationForVideo($("video"));
     } catch (error) {
       settings = null;
-      note.textContent = error instanceof SyntaxError ? "Enter a valid JSON calibration profile." : error.message;
+      setCalibrationStatus("error", error instanceof SyntaxError ? "Enter a valid JSON calibration profile." : error.message);
     }
     position = null;
     updateRoverGeometry();
@@ -119,19 +134,13 @@ export function bindTagTelemetry() {
       source = next;
       settings = null;
       setup.querySelector("fieldset").disabled = next === "demo";
-      note.textContent = next === "demo" ? "Select a camera or video to calibrate." : "Apply calibration for camera-relative measurements.";
+      setCalibrationStatus("waiting", next === "demo" ? "Select a camera or video to calibrate." : "Apply calibration for camera-relative measurements.");
       resetObservation(performance.now());
     },
     update(tag, video, now) {
       latest = tag;
       if (tag) lastSeen = now;
-      const camera = cameraIntrinsics(settings?.calibration, video.videoWidth, video.videoHeight);
-      if (settings) {
-        const message = !video.videoWidth ? "Waiting for video."
-          : camera ? "Calibration active for this feed."
-          : "Calibration aspect ratio differs from the video.";
-        if (note.textContent !== message) note.textContent = message;
-      }
+      const camera = calibrationForVideo(video);
       position = estimateTagPosition(tag, settings?.roverSide, camera);
       render(now);
     },
