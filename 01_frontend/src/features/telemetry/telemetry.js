@@ -41,7 +41,7 @@ const comparison = [
 ];
 for (const channel of comparison) {
   channel.history = [];
-  $("comparison").insertAdjacentHTML("beforeend", `<div class="response"><h4>${channel.title}</h4><div class="readouts"><span>Model command <b id="${channel.key}-cmd"></b></span><span>Simulated feedback <b id="${channel.key}-fb"></b></span></div><div class="scaled-chart">${scaleLabels(channel.min, channel.max, channel.unit)}<svg aria-label="${channel.title} over 30 seconds" viewBox="0 0 300 50" preserveAspectRatio="none"><path class="command"/><path class="feedback"/></svg></div><small>−30 s <span>Now</span></small></div>`);
+  $("comparison").insertAdjacentHTML("beforeend", `<article class="response"><h3>${channel.title}</h3><div class="readouts"><span>Command <b id="${channel.key}-cmd"></b></span><span>Sim. feedback <b id="${channel.key}-fb"></b></span></div><div class="scaled-chart">${scaleLabels(channel.min, channel.max, channel.unit)}<svg aria-label="${channel.title} over 30 seconds" role="img" viewBox="0 0 300 50" preserveAspectRatio="none"><path class="command"/><path class="feedback"/></svg></div><small>−30 s <span>Now</span></small></article>`);
   channel.paths = $("comparison").lastElementChild.querySelectorAll("path");
 }
 function renderRoverResponse({ online, command, feedback }) {

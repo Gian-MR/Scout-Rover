@@ -25,7 +25,7 @@
         <div class="heading">
           <div>
             <h1>Ground station<span>.</span></h1>
-            <p>Simulated vehicle telemetry</p>
+            <p>Simulated vehicles and AprilTag tracking</p>
           </div>
           <div class="timers">
             <div><span class="role">Session time</span><b id="time">00:00:00</b></div>
@@ -33,10 +33,72 @@
             <div class="timer-actions"><button id="timerToggle">Start timer</button><button id="timerReset" disabled>Reset</button></div>
           </div>
         </div>
-        <div class="fleet" id="fleet"></div>
-        <div class="section-title"><h2>Rover model telemetry</h2></div>
-        <div id="comparison"><div class="steering-dial"><span class="role">Steering feedback</span>
-        <svg id="dial" viewBox="0 0 100 100" fill="none" aria-hidden="true"><circle cx="50" cy="50" r="42" stroke="#69716f" stroke-width="9"/><path d="M10 41Q32 39 50 51Q68 39 90 41M50 52v39" stroke="#969e9a" stroke-width="8"/><circle cx="50" cy="51" r="11" fill="#333"/><path d="M50 4v10" stroke="#ffbd55" stroke-width="5"/></svg><b id="dialValue">0°</b></div></div>
+        <div class="telemetry-grid">
+          <section class="vehicle-telemetry" aria-labelledby="vehicleTelemetryHeading">
+            <div class="telemetry-panel-heading">
+              <h2 id="vehicleTelemetryHeading">Vehicle telemetry</h2>
+              <span class="telemetry-meta">Last 30 seconds</span>
+            </div>
+            <div class="fleet" id="fleet"></div>
+          </section>
+          <section id="aprilTagTelemetry" class="tag-telemetry" aria-labelledby="tagTelemetryHeading">
+            <div class="telemetry-panel-heading">
+              <h2 id="tagTelemetryHeading">AprilTag telemetry</h2>
+              <span class="tag-status" data-tag-field="status" role="status">Choose a camera or video</span>
+            </div>
+            <div class="tag-readouts">
+              <div>
+                <h3>Tracking</h3>
+                <dl>
+                  <div><dt>Image X / Y</dt><dd data-tag-field="image">—</dd></div>
+                  <div><dt>Last seen</dt><dd data-tag-field="age">—</dd></div>
+                  <div><dt>Rover detection confidence</dt><dd data-tag-field="confidence">—</dd></div>
+                  <div><dt>Image heading (0° up)</dt><dd data-tag-field="heading">—</dd></div>
+                </dl>
+              </div>
+              <div>
+                <h3>Relative to camera</h3>
+                <dl>
+                  <div><dt>Range</dt><dd data-tag-field="range">—</dd></div>
+                  <div><dt>Azimuth / elevation</dt><dd data-tag-field="bearing">—</dd></div>
+                  <div><dt>X / Y / Z (right / down / away)</dt><dd data-tag-field="xyz">—</dd></div>
+                </dl>
+              </div>
+            </div>
+            <details class="tag-setup">
+              <summary>Camera calibration</summary>
+              <p id="tagCalibrationStatus" role="status">Select a camera or video to calibrate.</p>
+              <form id="tagCalibration">
+                <p>Mount tag 0 flat on the rover with its printed top edge toward the nose. Measure one side between the black border corners. Use calibration for this feed at its original framing.</p>
+                <fieldset disabled>
+                  <label>Rover tag 0 side (m)<input name="roverSide" type="number" min="0" step="any" required /></label>
+                  <label class="tag-intrinsics">Camera intrinsics (JSON)
+                    <textarea name="intrinsics" rows="4" required aria-describedby="tagIntrinsicsHelp" spellcheck="false"></textarea>
+                    <small id="tagIntrinsicsHelp">Use keys width, height, fx, fy, cx, cy in pixels. Add distortion as [k1, k2, p1, p2, k3] for a distorted feed.</small>
+                  </label>
+                  <button id="applyIPhoneCalibration" class="tag-intrinsics" type="button">Use iPhone 18 Pro preset</button>
+                  <p class="tag-intrinsics" id="roverDimensionsHelp">For a projected outline, center the tag left to right. Measure the width and the distances from the tag center to the nose and tail along the tag's plane.</p>
+                  <label>Rover width (m)<input name="roverWidth" type="number" min="0" step="any" aria-describedby="roverDimensionsHelp" placeholder="Optional" /></label>
+                  <label>Tag center to nose (m)<input name="roverFront" type="number" min="0" step="any" aria-describedby="roverDimensionsHelp" placeholder="Optional" /></label>
+                  <label>Tag center to tail (m)<input name="roverRear" type="number" min="0" step="any" aria-describedby="roverDimensionsHelp" placeholder="Optional" /></label>
+                  <button type="submit">Apply calibration</button>
+                </fieldset>
+              </form>
+            </details>
+          </section>
+          <section class="rover-telemetry" aria-labelledby="roverTelemetryHeading">
+            <div class="telemetry-panel-heading">
+              <h2 id="roverTelemetryHeading">Rover model telemetry</h2>
+            </div>
+            <div id="comparison">
+              <div class="steering-dial">
+                <span>Steering feedback</span>
+                <svg id="dial" viewBox="0 0 100 100" fill="none" aria-hidden="true"><circle cx="50" cy="50" r="42" stroke="#69716f" stroke-width="9"/><path d="M10 41Q32 39 50 51Q68 39 90 41M50 52v39" stroke="#969e9a" stroke-width="8"/><circle cx="50" cy="51" r="11" fill="#333"/><path d="M50 4v10" stroke="#ffbd55" stroke-width="5"/></svg>
+                <b id="dialValue">0°</b>
+              </div>
+            </div>
+          </section>
+        </div>
       </section>
       <section id="workspace">
         <div class="section-title">
@@ -122,51 +184,6 @@
             </button>
           </aside>
         </div>
-        <section id="aprilTagTelemetry" class="tag-telemetry" aria-labelledby="tagTelemetryHeading">
-          <div class="section-title">
-            <h2 id="tagTelemetryHeading">AprilTag telemetry</h2>
-            <span class="tag-status" data-tag-field="status" role="status">Choose a camera or video</span>
-          </div>
-          <div class="tag-readouts">
-            <div>
-              <h3>Tracking</h3>
-              <dl>
-                <div><dt>Image X / Y</dt><dd data-tag-field="image">—</dd></div>
-                <div><dt>Last seen</dt><dd data-tag-field="age">—</dd></div>
-                <div><dt>Rover detection confidence</dt><dd data-tag-field="confidence">—</dd></div>
-                <div><dt>Image heading (0° up)</dt><dd data-tag-field="heading">—</dd></div>
-              </dl>
-            </div>
-            <div>
-              <h3>Relative to camera</h3>
-              <dl>
-                <div><dt>Range</dt><dd data-tag-field="range">—</dd></div>
-                <div><dt>Azimuth / elevation</dt><dd data-tag-field="bearing">—</dd></div>
-                <div><dt>X / Y / Z (right / down / away)</dt><dd data-tag-field="xyz">—</dd></div>
-              </dl>
-            </div>
-          </div>
-          <details class="tag-setup">
-            <summary>Camera calibration</summary>
-            <p id="tagCalibrationStatus" role="status">Select a camera or video to calibrate.</p>
-            <form id="tagCalibration">
-              <p>Mount tag 0 flat on the rover with its printed top edge toward the nose. Measure one side between the black border corners. Use calibration for this feed at its original framing.</p>
-              <fieldset disabled>
-                <label>Rover tag 0 side (m)<input name="roverSide" type="number" min="0" step="any" required /></label>
-                <label class="tag-intrinsics">Camera intrinsics (JSON)
-                  <textarea name="intrinsics" rows="4" required aria-describedby="tagIntrinsicsHelp" spellcheck="false"></textarea>
-                  <small id="tagIntrinsicsHelp">Use keys width, height, fx, fy, cx, cy in pixels. Add distortion as [k1, k2, p1, p2, k3] for a distorted feed.</small>
-                </label>
-                <button id="applyIPhoneCalibration" class="tag-intrinsics" type="button">Use iPhone 18 Pro preset</button>
-                <p class="tag-intrinsics" id="roverDimensionsHelp">For a projected outline, center the tag left to right. Measure the width and the distances from the tag center to the nose and tail along the tag's plane.</p>
-                <label>Rover width (m)<input name="roverWidth" type="number" min="0" step="any" aria-describedby="roverDimensionsHelp" placeholder="Optional" /></label>
-                <label>Tag center to nose (m)<input name="roverFront" type="number" min="0" step="any" aria-describedby="roverDimensionsHelp" placeholder="Optional" /></label>
-                <label>Tag center to tail (m)<input name="roverRear" type="number" min="0" step="any" aria-describedby="roverDimensionsHelp" placeholder="Optional" /></label>
-                <button type="submit">Apply calibration</button>
-              </fieldset>
-            </form>
-          </details>
-        </section>
         <input id="file" type="file" accept="video/*" hidden />
       </section>
       <section id="activity">

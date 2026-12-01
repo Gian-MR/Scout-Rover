@@ -36,9 +36,9 @@ function renderFleet() {
       (
         v,
       ) => `<article class="vehicle ${v.online ? "" : "off"}"><div class="portrait">
+    <div class="ident"><h3>${v.name}</h3><span class="vehicle-link-state">${v.online ? "Connected" : "Disconnected"}</span></div>
     <button class="vehicle-image" data-vehicle="${v.id}" aria-pressed="${v.online}" aria-label="Toggle simulated ${v.name} connection" title="${v.online ? 'Connected' : 'Disconnected'} · Toggle simulated link"><img src="/assets/${v.id}.webp" alt=""></button>
-    <div class="ident"><span class="role">${v.role}</span><h3>${v.name}</h3></div></div><div class="history-list">
-      <div class="history-key"><span>Telemetry</span><span>Last 30 seconds</span></div>
+    </div><div class="history-list">
       ${v.metrics.map(([label, value, unit, glyph], i) => `<div class="history-row">
         <div><div class="history-label">${icon(glyph)} ${label}</div>
         <strong><span id="${v.id}-${i}">${v.online ? value : "—"}</span><small>${unit}</small></strong></div>
