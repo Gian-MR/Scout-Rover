@@ -106,7 +106,7 @@
           <div class="source">
             <i data-icon="video"></i
             ><select id="source" aria-label="Camera source">
-              <option value="demo">Simulated drone</option>
+              <option value="demo">2D simulation</option>
               <option value="device">Device camera</option>
               <option value="clip">Open video file…</option>
             </select>
@@ -125,9 +125,9 @@
               <video id="video" muted autoplay playsinline></video
               ><canvas id="overlay"></canvas>
               <div class="hud">
-                <span id="feed">SIM FEED</span><span id="orientation">N ↑</span>
+                <span id="feed">2D SIMULATION</span><span id="orientation">N ↑</span>
               </div>
-              <div class="scale" id="frameLabel">SCOUT CAM / OVERHEAD</div>
+              <div class="scale" id="frameLabel">20 × 12 M / OVERHEAD</div>
             </div>
             <div class="viewbar">
               <div class="camera-statuses">
@@ -183,6 +183,22 @@
             ><button id="clear" disabled>
               <i data-icon="rotate-ccw"></i>Clear course
             </button>
+            <button id="exportScenario" type="button" disabled>Download scenario</button>
+            <details id="vehicleSetup" class="vehicle-setup">
+              <summary>RC vehicle setup</summary>
+              <p id="vehicleSettingsStatus" role="status">Example values. Enter your measured specs.</p>
+              <form id="vehicleSettings">
+                <label>Body length (m)<input name="length" type="number" min="0.05" max="3" step="any" required></label>
+                <label>Body width (m)<input name="width" type="number" min="0.05" max="3" step="any" required></label>
+                <label>Wheelbase (m)<input name="wheelbase" type="number" min="0.03" max="3" step="any" required></label>
+                <label>Max steering (°)<input name="maxSteering" type="number" min="1" max="65" step="any" required></label>
+                <label>Top speed (m/s)<input name="maxSpeed" type="number" min="0.1" max="40" step="any" required></label>
+                <label>Reverse speed (m/s)<input name="reverseSpeed" type="number" min="0.1" max="20" step="any" required></label>
+                <label>Acceleration (m/s²)<input name="acceleration" type="number" min="0.1" max="30" step="any" required></label>
+                <label>Braking (m/s²)<input name="braking" type="number" min="0.1" max="40" step="any" required></label>
+                <button type="submit">Apply vehicle setup</button>
+              </form>
+            </details>
           </aside>
         </div>
         <input id="file" type="file" accept="video/*" hidden />

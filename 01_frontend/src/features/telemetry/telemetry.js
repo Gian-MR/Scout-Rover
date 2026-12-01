@@ -2,20 +2,33 @@ import { $ } from "../../shared/dom.js";
 import { vehicles } from "../fleet/fleet.js";
 import { scaleLabels } from "../../shared/charts.js";
 import { historyRanges } from "../fleet/fleet.js";
-import { roverTelemetry } from "../mission/mission.js";
+import { roverTelemetry, simulationVehicle } from "../mission/mission.js";
+
+const labelsByElement = new WeakMap();
+function updateScale(chart, min, max, unit) {
+  const key = `${min}/${max}`;
+  if (labelsByElement.get(chart) === key) return;
+  chart.querySelector(".scale-labels").outerHTML = scaleLabels(min, max, unit);
+  labelsByElement.set(chart, key);
+}
 
 const histories = new Map();
 function sampleTelemetry() {
   const now = performance.now();
   for (const vehicle of vehicles) {
-    vehicle.metrics.forEach(([name], index) => {
+    vehicle.metrics.forEach(([name, , unit], index) => {
       const id = vehicle.id + "-" + index;
       const series = histories.get(id) ?? [];
       histories.set(id, series);
       const value = vehicle.online ? Number($(id).textContent) : NaN;
       series.push({time: now, value});
       while (now - series[0].time > 30000) series.shift();
-      const [min, max] = historyRanges[name];
+      const model = simulationVehicle();
+      const [min, max] = vehicle.id === "rover" && name === "Speed" ? [-model.reverseSpeed, model.maxSpeed]
+        : vehicle.id === "rover" && name === "Steering" ? [-model.maxSteering, model.maxSteering]
+        : historyRanges[name];
+      const trace = $(id + "-trace");
+      updateScale(trace.closest(".scaled-chart"), min, max, unit);
       let connected = false;
       const points = series.map(point => {
         if (!Number.isFinite(point.value)) {
@@ -23,12 +36,12 @@ function sampleTelemetry() {
           return "";
         }
         const x = 300 - (now - point.time) / 100;
-        const y = 32 - 30 * (point.value - min) / (max - min);
+        const y = 32 - 30 * (Math.max(min, Math.min(point.value, max)) - min) / (max - min);
         const command = connected ? "L" : "M";
         connected = true;
         return command + x.toFixed(1) + " " + y.toFixed(1);
       });
-      $(id + "-trace").setAttribute("d", points.join(" "));
+      trace.setAttribute("d", points.join(" "));
     });
   }
 }
@@ -52,13 +65,17 @@ function renderRoverResponse({ online, command, feedback }) {
   $("dial").style.transform = `rotate(${online ? angle : 0}deg)`;
   $("dial").style.opacity = online ? 1 : 0.3;
   $("dialValue").textContent = online ? angle+"°" : "—";
+  const model = simulationVehicle();
   for (const c of comparison) {
+    const [min, max] = c.key === "speed" ? [-model.reverseSpeed, model.maxSpeed]
+      : [-model.maxSteering, model.maxSteering];
+    updateScale(c.paths[0].closest(".scaled-chart"), min, max, c.unit);
     const pair = c.key === "speed" ? [speed,feedbackSpeed] : [steeringCommand,angle];
     ["cmd","fb"].forEach((id,i)=>$(c.key+"-"+id).textContent = online ? pair[i].toFixed(c.digits)+c.unit : "—");
     c.history.push(online ? pair : null);
     if(c.history.length>300) c.history.shift();
     c.paths.forEach((path,i)=>{
-      const points=c.history.map((v,j)=>v ? ((j && c.history[j-1]) ? "L":"M")+ (300-c.history.length+j)+" "+(47-44*(v[i]-c.min)/(c.max-c.min)) : "");
+      const points=c.history.map((v,j)=>v ? ((j && c.history[j-1]) ? "L":"M")+ (300-c.history.length+j)+" "+(47-44*(Math.max(min, Math.min(v[i], max))-min)/(max-min)) : "");
       path.setAttribute("d",points.join(" "));
     });
   }

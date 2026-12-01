@@ -60,13 +60,13 @@ export function bindCamera(onSourceChange, draw) {
     $("source").value = s;
     screen.classList.toggle("live", s !== "demo");
     $("feed").textContent = {
-      demo: "SIM FEED",
+      demo: "2D SIMULATION",
       device: "DEVICE CAMERA",
       clip: "VIDEO REPLAY",
     }[s];
     $("orientation").hidden = s !== "demo";
     $("frameLabel").textContent =
-      s === "demo" ? "SCOUT CAM / OVERHEAD" : "CAMERA / MANUAL OVERLAY";
+      s === "demo" ? "20 × 12 M / OVERHEAD" : "CAMERA / MANUAL OVERLAY";
     onSourceChange();
   }
   async function changeSource(s, f) {

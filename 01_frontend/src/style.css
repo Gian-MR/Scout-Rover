@@ -319,12 +319,61 @@ section {
 .screen {
   aspect-ratio: 2.35;
   position: relative;
-  background: #282d2c url("/assets/course.webp") center/cover;
+  background: #121917;
   cursor: crosshair;
   overflow: hidden;
 }
 .screen.live {
   background: #161a1c;
+}
+.screen:not(.live) {
+  aspect-ratio: 5 / 3;
+}
+.vehicle-setup {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.vehicle-setup summary {
+  cursor: pointer;
+  padding-block: 12px;
+  font-size: 14px;
+}
+.vehicle-setup p {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.vehicle-setup p[data-error="true"] {
+  color: #ff9292;
+}
+.vehicle-setup form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.vehicle-setup label {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  font-size: 12px;
+}
+.vehicle-setup input {
+  min-width: 0;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: 13px var(--mono);
+}
+.vehicle-setup button {
+  grid-column: 1 / -1;
+}
+.screen.drawing-obstacle {
+  touch-action: none;
+  user-select: none;
 }
 .screen video,
 .screen canvas {
