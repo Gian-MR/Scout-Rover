@@ -436,6 +436,27 @@ section {
 .fullscreen-telemetry:focus-visible {
   outline-offset: -2px;
 }
+.fullscreen-telemetry > aside {
+  margin-bottom: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.fullscreen-telemetry > aside h3 {
+  font-size: 16px;
+}
+.fullscreen-telemetry > aside .prompt,
+.fullscreen-telemetry > aside dl {
+  margin-block: 8px;
+}
+.fullscreen-telemetry > aside button {
+  min-height: 44px;
+}
+.fullscreen-telemetry .tools button {
+  min-width: max-content;
+  padding-inline: 8px;
+}
 @media (max-width: 620px) {
   .viewer.is-expanded {
     grid-template-columns: minmax(0, min(48%, 280px)) minmax(0, 1fr);

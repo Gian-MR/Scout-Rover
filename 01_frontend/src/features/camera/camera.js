@@ -116,6 +116,7 @@ export function bindCamera(onSourceChange, draw) {
   const expand = $("expand");
   const overview = $("overview");
   const fullscreenTelemetry = $("fullscreenTelemetry");
+  const missionControls = $("missionControls");
   const telemetryPanels = $("telemetryPanels");
   const aprilTagPanel = $("aprilTagTelemetry");
   const vehiclePanel = telemetryPanels.firstElementChild;
@@ -128,6 +129,8 @@ export function bindCamera(onSourceChange, draw) {
     if (expanded && source !== "demo") telemetryPanels.prepend(aprilTagPanel);
     if (!expanded && telemetryPanels.firstElementChild === aprilTagPanel) vehiclePanel.after(aprilTagPanel);
     (expanded ? fullscreenTelemetry : overview).append(telemetryPanels);
+    if (expanded) fullscreenTelemetry.prepend(missionControls);
+    else viewer.after(missionControls);
     fullscreenTelemetry.hidden = !expanded;
     viewer.classList.toggle("is-expanded", expanded);
     expand.title = expanded ? "Exit fullscreen" : "Expand camera";
