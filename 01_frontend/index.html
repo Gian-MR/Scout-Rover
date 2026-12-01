@@ -33,7 +33,7 @@
             <div class="timer-actions"><button id="timerToggle">Start timer</button><button id="timerReset" disabled>Reset</button></div>
           </div>
         </div>
-        <div class="telemetry-grid">
+        <div id="telemetryPanels" class="telemetry-grid">
           <section class="vehicle-telemetry" aria-labelledby="vehicleTelemetryHeading">
             <div class="telemetry-panel-heading">
               <h2 id="vehicleTelemetryHeading">Vehicle telemetry</h2>
@@ -114,6 +114,7 @@
         </div>
         <div class="station">
           <div class="viewer">
+            <div id="fullscreenTelemetry" class="fullscreen-telemetry" role="region" aria-label="Fullscreen telemetry" tabindex="0" hidden></div>
             <div
               id="screen"
               class="screen"

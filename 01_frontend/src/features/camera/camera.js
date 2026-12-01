@@ -1,4 +1,4 @@
-import { $ } from "../../shared/dom.js";
+import { $, icons } from "../../shared/dom.js";
 import { log } from "../session/activity.js";
 import { createCarTracking } from "./car-tracking.js";
 import { drawRoverTrack } from "./car-overlay.js";
@@ -112,13 +112,52 @@ export function bindCamera(onSourceChange, draw) {
     if (f) changeSource("clip", f);
     $("file").value = "";
   };
-  $("expand").onclick = async () => {
-    const viewer = screen.parentElement;
+  const viewer = screen.parentElement;
+  const expand = $("expand");
+  const overview = $("overview");
+  const fullscreenTelemetry = $("fullscreenTelemetry");
+  const telemetryPanels = $("telemetryPanels");
+  const aprilTagPanel = $("aprilTagTelemetry");
+  const vehiclePanel = telemetryPanels.firstElementChild;
+  let expandedInPage = false;
+
+  function syncFullscreen() {
+    const expanded = document.fullscreenElement === viewer || expandedInPage;
+    if (expanded === !fullscreenTelemetry.hidden) return;
+    const restoreFocus = !expanded && fullscreenTelemetry.contains(document.activeElement);
+    if (expanded && source !== "demo") telemetryPanels.prepend(aprilTagPanel);
+    if (!expanded && telemetryPanels.firstElementChild === aprilTagPanel) vehiclePanel.after(aprilTagPanel);
+    (expanded ? fullscreenTelemetry : overview).append(telemetryPanels);
+    fullscreenTelemetry.hidden = !expanded;
+    viewer.classList.toggle("is-expanded", expanded);
+    expand.title = expanded ? "Exit fullscreen" : "Expand camera";
+    expand.setAttribute("aria-label", expand.title);
+    expand.querySelector("[data-icon]").dataset.icon = expanded ? "minimize" : "maximize";
+    icons(expand);
+    if (restoreFocus) expand.focus({ preventScroll: true });
+  }
+
+  document.addEventListener("fullscreenchange", syncFullscreen);
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !expandedInPage) return;
+    expandedInPage = false;
+    syncFullscreen();
+  });
+  expand.onclick = async () => {
+    if (expandedInPage) {
+      expandedInPage = false;
+      syncFullscreen();
+      return;
+    }
+    if (document.fullscreenElement === viewer) {
+      await document.exitFullscreen();
+      return;
+    }
     try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await viewer.requestFullscreen();
+      await viewer.requestFullscreen();
     } catch {
-      $("hint").textContent = "Fullscreen is unavailable in this browser.";
+      expandedInPage = true;
+      syncFullscreen();
     }
   };
   document.addEventListener("visibilitychange", () => {

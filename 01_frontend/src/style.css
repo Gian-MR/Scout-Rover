@@ -396,17 +396,56 @@ section {
   border: 0;
   background: transparent;
 }
-.viewer:fullscreen {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  background: #101517;
-}
-.viewer:fullscreen .screen {
-  max-height: 90vh;
-}
 .viewer {
   min-width: 0;
+}
+:root:has(.viewer.is-expanded) {
+  overflow: hidden;
+}
+.viewer.is-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: clamp(300px, 29vw, 400px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: var(--bg);
+}
+.viewer.is-expanded .screen {
+  grid-column: 2;
+  aspect-ratio: auto;
+}
+.viewer.is-expanded .viewbar {
+  grid-column: 2;
+  flex-wrap: wrap;
+  padding-bottom: max(3px, env(safe-area-inset-bottom));
+}
+.viewer.is-expanded .viewbar button {
+  margin-inline-start: auto;
+  min-width: 44px;
+  min-height: 44px;
+}
+.fullscreen-telemetry {
+  grid-row: 1 / -1;
+  min-width: 0;
+  padding: 12px;
+  border-inline-end: 1px solid var(--line);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.fullscreen-telemetry:focus-visible {
+  outline-offset: -2px;
+}
+@media (max-width: 620px) {
+  .viewer.is-expanded {
+    grid-template-columns: minmax(0, min(48%, 280px)) minmax(0, 1fr);
+  }
+  .viewer.is-expanded .camera-statuses {
+    flex-basis: 100%;
+  }
+  .fullscreen-telemetry {
+    padding: 6px;
+  }
 }
 aside {
   border-left: 1px solid var(--line);
@@ -668,11 +707,17 @@ section{scroll-margin-top:76px}main{max-width:1650px}.heading{border-bottom:1px 
 .tools #removeBarrier { flex-basis: 100%; }
 
 .telemetry-grid {
+  container: telemetry / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
   align-items: start;
   gap: 12px;
   margin-top: 16px;
+}
+.fullscreen-telemetry .telemetry-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 0;
 }
 .vehicle-telemetry,
 .tag-telemetry,
@@ -864,7 +909,7 @@ section{scroll-margin-top:76px}main{max-width:1650px}.heading{border-bottom:1px 
     grid-template-columns: minmax(0, 1fr);
   }
 }
-@media (max-width: 620px) {
+@container telemetry (max-width: 580px) {
   .vehicle-telemetry,
   .tag-telemetry,
   .rover-telemetry {
@@ -919,7 +964,7 @@ section{scroll-margin-top:76px}main{max-width:1650px}.heading{border-bottom:1px 
     gap: 8px;
   }
 }
-@media (max-width: 360px) {
+@container telemetry (max-width: 336px) {
   #comparison {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -931,6 +976,26 @@ section{scroll-margin-top:76px}main{max-width:1650px}.heading{border-bottom:1px 
     border-top: 1px solid var(--line);
     margin-top: 8px;
     padding-top: 8px;
+  }
+}
+@container telemetry (max-width: 288px) {
+  .history-list,
+  .tag-readouts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tag-readouts {
+    gap: 8px;
+  }
+  .tag-readouts > div + div {
+    border-inline-start: 0;
+    border-top: 1px solid var(--line);
+    padding: 8px 0 0;
+  }
+  .vehicle-image {
+    flex-basis: 44px;
+  }
+  .vehicle-image img {
+    width: 32px;
   }
 }
 .tag-setup summary {
