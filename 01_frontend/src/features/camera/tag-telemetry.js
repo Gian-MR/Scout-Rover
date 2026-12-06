@@ -101,7 +101,7 @@ export function bindTagTelemetry() {
       status: source === "demo" ? "Choose a camera or video" : latest ? "Tag 0 visible" : "Searching for rover tag",
       image: latest && [latest.center.x, latest.center.y].map((n) => Math.round(n * 100) + "%").join(" / "),
       age: lastSeen == null ? null : (Math.max(0, now - lastSeen) / 1000).toFixed(1) + " s",
-      confidence: rover?.box ? Math.round(rover.box.confidence * 100) + "%" : null,
+      confidence: Number.isFinite(rover?.box?.confidence) ? Math.round(rover.box.confidence * 100) + "%" : null,
       heading: heading ? ((Math.round(headingDegrees) + 360) % 360) + "°" : null,
       range: position && Math.hypot(...position).toFixed(2) + " m",
       bearing,

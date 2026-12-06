@@ -88,7 +88,9 @@ function drawDetection(ctx, frame, box, color, geometry, dashed = false) {
     }
   }
 
-  const label = `Car confidence ${Math.round(box.confidence * 100)}%`;
+  const label = Number.isFinite(box.confidence)
+    ? `Car confidence ${Math.round(box.confidence * 100)}%`
+    : "LocateAnything";
   const labelHeight = 20;
   const labelWidth = Math.min(ctx.measureText(label).width + 12, frame.width);
   if (labelWidth > 12 && frame.height >= labelHeight) {

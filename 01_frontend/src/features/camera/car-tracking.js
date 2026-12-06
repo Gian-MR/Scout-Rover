@@ -5,13 +5,13 @@ const sampleInterval = 250;
 const maxFrameAge = 1000;
 const maxSampleWidth = 640;
 
-export function createCarTracking(onChange) {
-  const association = createRoverAssociation();
+export function createCarTracking(onChange, { loadDetector, maxObservationAge, maxSampleHeight = Infinity }) {
+  const association = createRoverAssociation(maxObservationAge);
   const frame = document.createElement("canvas");
   const context = frame.getContext("2d");
   let detector = null;
   let generation = 0;
-  let inFlight = false;
+  let inFlight = null;
   let state = "waiting";
   let lastFrameAt = null;
   let lastSampleAt = -Infinity;
@@ -27,6 +27,7 @@ export function createCarTracking(onChange) {
 
   function reset() {
     generation++;
+    inFlight?.abort();
     lastFrameAt = null;
     lastSampleAt = -Infinity;
     lastSampleTime = null;
@@ -50,12 +51,11 @@ export function createCarTracking(onChange) {
       expire(now);
       if (inFlight || state === "unavailable" || now - lastSampleAt < sampleInterval) return;
       const sampledGeneration = generation;
-      inFlight = true;
+      inFlight = new AbortController();
       try {
         if (!detector) {
           show("loading");
-          const { createRcCarDetector } = await import("../../../../vision/yolo/inference/rc-car-detector.js");
-          detector = await createRcCarDetector();
+          detector = await loadDetector();
         }
         const sampledAt = performance.now();
         const { videoWidth, videoHeight, currentTime, readyState } = video;
@@ -64,7 +64,7 @@ export function createCarTracking(onChange) {
           sampledAt - lastFrameAt > maxFrameAge || lastSampleTime === currentTime
         ) return;
 
-        const scale = Math.min(1, maxSampleWidth / videoWidth);
+        const scale = Math.min(1, maxSampleWidth / videoWidth, maxSampleHeight / videoHeight);
         const width = Math.max(1, Math.round(videoWidth * scale));
         const height = Math.max(1, Math.round(videoHeight * scale));
         if (frame.width !== width || frame.height !== height) {
@@ -76,19 +76,19 @@ export function createCarTracking(onChange) {
         lastSampleAt = sampledAt;
         lastSampleTime = currentTime;
         const tag = detectAprilTag(frame);
-        const boxes = await detector.detect(frame);
+        const boxes = await detector.detect(frame, inFlight.signal);
         if (generation !== sampledGeneration) return;
         association.expire(performance.now());
         const observation = association.update(boxes, tag, sampledAt);
         show(observation.state, observation);
       } catch {
-        detector = null;
         if (generation === sampledGeneration) {
+          detector = null;
           association.reset();
           show("unavailable");
         }
       } finally {
-        inFlight = false;
+        inFlight = null;
       }
     },
   };

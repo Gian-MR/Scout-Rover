@@ -18,7 +18,11 @@ let stream = null,
 
 export function bindCamera(onSourceChange, draw) {
   const carStatus = $("carDetectionStatus");
-  carTracking = createCarTracking((state, observation) => {
+  const modelControls = $("roverModels");
+  const modelButtons = [...modelControls.querySelectorAll("button[data-model]")];
+  let selectedModel = "yolo";
+
+  function updateCarStatus(state, observation) {
     const message = {
       waiting: "Rover tracker waiting for video",
       loading: "Loading rover detector",
@@ -26,13 +30,48 @@ export function bindCamera(onSourceChange, draw) {
       confirmed: "Rover confirmed",
       coasting: "Tag temporarily lost · following last match",
       lost: observation.candidates.length ? "Rover track lost · car unconfirmed" : "Confirmed rover track lost",
-      unavailable: "Rover detector unavailable",
+      unavailable: selectedModel === "locate"
+        ? "LocateAnything unavailable · start the local service and retry"
+        : "Rover detector unavailable",
     }[state];
     carStatus.dataset.state = state;
     if (carStatus.textContent !== message) carStatus.textContent = message;
     tagTelemetry.setRover(observation, video, performance.now());
     draw();
-  });
+  }
+
+  const trackWith = (model, options) => createCarTracking((state, observation) => {
+    if (model === selectedModel) updateCarStatus(state, observation);
+  }, options);
+  const trackers = {
+    yolo: trackWith("yolo", {
+      async loadDetector() {
+        const { createRcCarDetector } = await import("../../../../vision/yolo/inference/rc-car-detector.js");
+        return createRcCarDetector();
+      },
+    }),
+    locate: trackWith("locate", {
+      async loadDetector() {
+        const { createLocateAnythingDetector } = await import("../../../../vision/locate-anything-detector.js");
+        return createLocateAnythingDetector();
+      },
+      maxObservationAge: 2000,
+      maxSampleHeight: 640,
+    }),
+  };
+  carTracking = trackers[selectedModel];
+  for (const button of modelButtons) {
+    button.onclick = () => {
+      const model = button.dataset.model;
+      if (model === selectedModel && carStatus.dataset.state !== "unavailable") return;
+      carTracking.reset();
+      selectedModel = model;
+      carTracking = trackers[model];
+      for (const choice of modelButtons) {
+        choice.setAttribute("aria-pressed", String(choice.dataset.model === model));
+      }
+    };
+  }
 
   function resetTracking() {
     detected = lastFrameTime = null;
@@ -57,6 +96,7 @@ export function bindCamera(onSourceChange, draw) {
     tagTelemetry.changeSource(s);
     $("markerLink").hidden = s === "demo";
     carStatus.hidden = s === "demo";
+    modelControls.hidden = s === "demo";
     $("source").value = s;
     screen.classList.toggle("live", s !== "demo");
     $("feed").textContent = {

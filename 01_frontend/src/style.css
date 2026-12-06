@@ -469,7 +469,7 @@ section {
   flex-wrap: wrap;
   padding-bottom: max(3px, env(safe-area-inset-bottom));
 }
-.viewer.is-expanded .viewbar button {
+.viewer.is-expanded #expand {
   margin-inline-start: auto;
   min-width: 44px;
   min-height: 44px;
@@ -542,6 +542,30 @@ aside {
   color: var(--mint);
   border-color: #628e77;
   background: #20332b;
+}
+.rover-models:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 12px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.rover-models button {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 40px;
+  padding-inline: 8px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  color: var(--muted);
+}
+.rover-models button:hover,
+.rover-models button[aria-pressed="true"] {
+  background: #20332b;
+  color: var(--mint);
 }
 dl {
   margin: 14px 0;

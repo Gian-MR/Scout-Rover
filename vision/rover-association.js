@@ -1,5 +1,4 @@
 const confirmationGraceMs = 1000;
-const maxObservationAgeMs = 750;
 const awaitingTag = { state: "searching", box: null, tag: null, candidates: [] };
 const lostRover = { state: "lost", box: null, tag: null, candidates: [] };
 
@@ -35,7 +34,7 @@ function followsBox(box, previous) {
   );
 }
 
-export function createRoverAssociation() {
+export function createRoverAssociation(maxObservationAgeMs = 750) {
   let observation = awaitingTag;
   let confirmedAt = null;
   let lastSampleAt = -Infinity;
