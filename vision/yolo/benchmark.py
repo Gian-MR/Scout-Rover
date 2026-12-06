@@ -1,8 +1,8 @@
 """Compare the exported rover detectors on the same labeled YOLO splits."""
 
 import argparse
-from hashlib import file_digest
 import json
+from hashlib import file_digest
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 

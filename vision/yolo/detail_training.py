@@ -5,9 +5,8 @@ from pathlib import Path
 from random import Random
 from shutil import copyfile
 
-from PIL import Image
 import yaml
-
+from PIL import Image
 from stress_validation import reduce_detail
 
 
