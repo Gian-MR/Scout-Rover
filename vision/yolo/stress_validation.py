@@ -8,6 +8,13 @@ from PIL import Image, ImageEnhance
 import yaml
 
 
+def reduce_detail(image, scale):
+    width, height = image.size
+    small = image.resize((max(1, int(width * scale)), max(1, int(height * scale))),
+                         Image.Resampling.BOX)
+    return small.resize(image.size, Image.Resampling.BILINEAR)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("validation", type=Path, help="YOLO split containing images/ and labels/")
@@ -33,9 +40,7 @@ def main():
             with Image.open(path) as source_image:
                 image = source_image.convert("RGB")
             if name == "low-detail":
-                width, height = image.size
-                small = image.resize((max(1, width // 3), max(1, height // 3)), Image.Resampling.BOX)
-                image = small.resize(image.size, Image.Resampling.BILINEAR)
+                image = reduce_detail(image, 1 / 3)
             else:
                 image = ImageEnhance.Brightness(image).enhance(0.45)
             image.save(target / "images" / path.name)
