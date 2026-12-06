@@ -15,6 +15,12 @@ At the app's 0.10 confidence cutoff, the browser worker matched all 42 test targ
 
 The saved candidate is `models/rc-car-yolo26n-mae148-v5-detail.onnx`. It improved box placement on the lower-detail and test sets and scored slightly lower on standard validation frames. The camera worker still loads the baseline. The experiment used MAE148 data, so performance on the Scout-Rover feed remains unmeasured.
 
+## Browser checks on difficult frames
+
+Both exports detected all ten original frames flagged in the historical MAE148 prediction review at the worker's 0.10 cutoff. The candidate's only lower-detail validation miss was `frame_000708`, which contains an approximately 11 × 8 pixel rover. On the original frame it returned 0.103 confidence and 0.761 IoU. On the degraded frame the baseline retained a match at 0.162 confidence and 0.634 IoU.
+
+On the lower-detail version of `frame_000511`, where the rover is partly cut off by the bottom edge, the new box improved from 0.673 to 0.886 IoU. The small side-on rover in `frame_000724` improved from 0.649 to 0.854 IoU. On the original test frame `frame_000706`, the new detector's confidence increased from 0.282 to 0.585, while IoU fell from 0.816 to 0.701.
+
 ## Reproduce the reduced-detail run
 
 Use the one-class MAE148 dataset YAML prepared by the existing notebook and the 50-epoch checkpoint. The ONNX evaluation used Ultralytics 8.4.96 and ONNX Runtime 1.32.0.
