@@ -4,6 +4,7 @@ import { detectAprilTag } from "../../../../vision/apriltag/detect-tag.js";
 import { createWheelEstimator } from "../../../../vision/rover-wheels.js";
 
 const sampleInterval = 250;
+const coreMLSampleInterval = 100;
 const maxFrameAge = 1000;
 const maxSampleWidth = 640;
 
@@ -80,7 +81,8 @@ export function createCarTracking(onChange, {
     async sample(video, now) {
       lastFrameAt = now;
       expire(now);
-      if (inFlight || state === "unavailable" || now - lastSampleAt < sampleInterval) return;
+      const interval = detector?.backend === "Core ML" ? coreMLSampleInterval : sampleInterval;
+      if (inFlight || state === "unavailable" || now - lastSampleAt < interval) return;
       const sampledGeneration = generation;
       inFlight = new AbortController();
       try {
