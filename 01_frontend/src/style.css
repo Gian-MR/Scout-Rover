@@ -1258,14 +1258,16 @@ section{scroll-margin-top:76px}main{max-width:1650px}.heading{border-bottom:1px 
   grid-template-rows: minmax(0, 1fr);
 }
 
-.viewbar:has(#liveDepth:not([hidden])) {
+.viewbar:has(#depthStatus:not([hidden])) {
   flex-wrap: wrap;
 }
 
 #liveDepth {
-  white-space: nowrap;
+  margin-top: 8px;
 }
 
 #liveDepth[aria-pressed="true"] {
-  color: #a1ffca;
+  color: var(--mint);
+  border-color: #628e77;
+  background: #20332b;
 }

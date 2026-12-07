@@ -7,7 +7,11 @@ const inferno = [
   [252, 165, 10], [246, 215, 70], [252, 255, 164],
 ];
 const palette = Array.from({ length: 256 }, (_, index) => {
-  const position = index * (inferno.length - 1) / 255;
+  // Lift the far end out of near-black and give distant surfaces more colors.
+  // The curve preserves depth order and keeps the nearest value at bright yellow.
+  const depth = index / 255;
+  const tone = 0.15 + 0.85 * depth ** 0.55;
+  const position = tone * (inferno.length - 1);
   const low = Math.floor(position), high = Math.ceil(position);
   return inferno[low].map((color, channel) => color + (inferno[high][channel] - color) * (position - low));
 });
