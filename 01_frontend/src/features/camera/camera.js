@@ -71,6 +71,7 @@ export function bindCamera(onSourceChange, draw) {
       selectedModel = model;
       carTracking = trackers[model];
       syncYoloFrameCallback();
+      if (model === "yolo" && source !== "demo") carTracking.preload();
       for (const choice of modelButtons) {
         choice.setAttribute("aria-pressed", String(choice.dataset.model === model));
       }
@@ -139,6 +140,7 @@ export function bindCamera(onSourceChange, draw) {
   async function changeSource(s, f) {
     const version = ++sourceVersion;
     showSource(s);
+    if (s !== "demo" && selectedModel === "yolo") carTracking.preload();
     try {
       if (s === "device") {
         const media = await navigator.mediaDevices.getUserMedia({

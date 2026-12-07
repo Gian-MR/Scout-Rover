@@ -18,6 +18,7 @@ export function createCarTracking(onChange, {
   let overlay = null;
   let wheels = null;
   let detector = null;
+  let loadingDetector = null;
   let generation = 0;
   let inFlight = null;
   let state = "waiting";
@@ -56,9 +57,22 @@ export function createCarTracking(onChange, {
     }
   }
 
+  function prepareDetector() {
+    loadingDetector ??= loadDetector().then((loaded) => {
+      detector = loaded;
+    }).finally(() => {
+      loadingDetector = null;
+    });
+    return loadingDetector;
+  }
+
   return {
     reset,
     expire,
+    preload() {
+      // The first sample can retry and report a failure if preloading fails.
+      if (!detector) void prepareDetector().catch(() => {});
+    },
     get overlay() {
       return overlay ?? { observation: association.observation, wheels };
     },
@@ -71,7 +85,7 @@ export function createCarTracking(onChange, {
       try {
         if (!detector) {
           show("loading");
-          detector = await loadDetector();
+          await prepareDetector();
         }
         const sampledAt = performance.now();
         const { videoWidth, videoHeight, currentTime, readyState } = video;
