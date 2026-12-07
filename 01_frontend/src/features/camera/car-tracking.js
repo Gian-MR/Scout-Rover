@@ -4,7 +4,7 @@ import { detectAprilTag } from "../../../../vision/apriltag/detect-tag.js";
 import { createWheelEstimator } from "../../../../vision/rover-wheels.js";
 
 const sampleInterval = 250;
-const coreMLSampleInterval = 100;
+const coreMLSampleInterval = 0;
 const maxFrameAge = 1000;
 const maxSampleWidth = 640;
 
