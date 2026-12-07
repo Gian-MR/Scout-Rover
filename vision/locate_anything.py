@@ -9,10 +9,10 @@ cache on first use. Set HF_HUB_OFFLINE=1 to reuse it without network access.
 """
 
 import argparse
-from http.server import BaseHTTPRequestHandler, HTTPServer
-from io import BytesIO
 import json
 import re
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from io import BytesIO
 from pathlib import Path
 from time import perf_counter
 

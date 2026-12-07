@@ -24,9 +24,9 @@ def main():
         parser.error("Set a positive epoch count and choose a run directory that does not exist.")
 
     if args.augmentation == "light":
-        augmentation = dict(degrees=8, translate=0.04, scale=0.12, hsv_s=0.20, hsv_v=0.15)
+        augmentation = {"degrees": 8, "translate": 0.04, "scale": 0.12, "hsv_s": 0.20, "hsv_v": 0.15}
     else:
-        augmentation = dict(degrees=25, translate=0.10, scale=0.50, hsv_s=0.45, hsv_v=0.30)
+        augmentation = {"degrees": 25, "translate": 0.10, "scale": 0.50, "hsv_s": 0.45, "hsv_v": 0.30}
 
     model = YOLO(str(checkpoint), task="detect")
     model.train(
@@ -48,7 +48,7 @@ def main():
         mosaic=0.0,
         **augmentation,
     )
-    best = Path(model.trainer.best)
+    best = Path(model.trainer.best) # type: ignore
     export = YOLO(str(best), task="detect").export(
         format="onnx", imgsz=640, batch=1, dynamic=False, simplify=False,
         nms=False, device="cpu",
