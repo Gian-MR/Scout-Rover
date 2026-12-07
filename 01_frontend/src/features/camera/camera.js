@@ -229,7 +229,7 @@ export function bindCamera(onSourceChange, draw) {
 export function drawCameraOverlays(ctx, width, height) {
   if (source === "demo") return;
   if (carTracking) {
-    drawRoverTrack(ctx, carTracking.observation, tagTelemetry.roverGeometry, video, width, height);
+    drawRoverTrack(ctx, carTracking.observation, tagTelemetry.roverGeometry, video, width, height, carTracking.wheels);
   }
   drawTag(ctx, detected, video, width, height);
 }

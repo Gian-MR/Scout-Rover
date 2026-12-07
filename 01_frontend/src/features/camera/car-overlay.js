@@ -1,6 +1,6 @@
 import { videoFit } from "./video-frame.js";
 
-export function drawRoverTrack(ctx, observation, geometry, video, canvasWidth, canvasHeight) {
+export function drawRoverTrack(ctx, observation, geometry, video, canvasWidth, canvasHeight, wheels) {
   if (!observation || (!observation.box && !observation.candidates.length)) return;
   const frame = videoFit(video, canvasWidth, canvasHeight);
   if (!frame) return;
@@ -22,7 +22,49 @@ export function drawRoverTrack(ctx, observation, geometry, video, canvasWidth, c
       coasting ? null : geometry, coasting,
     );
   }
+  if (wheels) drawSkeleton(ctx, frame, wheels);
   ctx.restore();
+}
+
+function drawSkeleton(ctx, frame, points) {
+  const wheels = points.map(({ x, y }) => ({ x: frame.left + x * frame.width, y: frame.top + y * frame.height }));
+  const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const axleCenters = [midpoint(wheels[0], wheels[1]), midpoint(wheels[2], wheels[3])];
+  const chassis = wheels.map(({ x, y }, index) => {
+    const axle = axleCenters[Math.floor(index / 2)];
+    return { x: x + (axle.x - x) * 0.42, y: y + (axle.y - y) * 0.42 };
+  });
+  const scale = Math.max(0.35, Math.min(1, Math.hypot(wheels[0].x - wheels[1].x, wheels[0].y - wheels[1].y) / 75));
+  const [frontLeft, frontRight, rearRight, rearLeft] = chassis;
+
+  ctx.beginPath();
+  ctx.moveTo(frontLeft.x, frontLeft.y);
+  for (const point of chassis.slice(1)) ctx.lineTo(point.x, point.y);
+  ctx.closePath();
+  const [front, rear] = axleCenters;
+  ctx.moveTo(front.x, front.y);
+  ctx.lineTo(rear.x, rear.y);
+  for (const [index, wheel] of wheels.entries()) {
+    ctx.moveTo(chassis[index].x, chassis[index].y);
+    ctx.lineTo(wheel.x, wheel.y);
+  }
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "#08120e";
+  ctx.lineWidth = 5 * scale;
+  ctx.stroke();
+  ctx.strokeStyle = "#8bdcff";
+  ctx.lineWidth = 2.5 * scale;
+  ctx.stroke();
+
+  ctx.fillStyle = "#8bdcff";
+  ctx.strokeStyle = "#08120e";
+  ctx.lineWidth = 2 * scale;
+  for (const wheel of wheels) {
+    ctx.beginPath();
+    ctx.arc(wheel.x, wheel.y, 5 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
 }
 
 function drawDetection(ctx, frame, box, color, geometry, dashed = false) {

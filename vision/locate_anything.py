@@ -22,7 +22,7 @@ MAX_FRAME_BYTES = 1024 * 1024
 BOX_PATTERN = re.compile(r"<box>\s*<(\d+)>\s*<(\d+)>\s*<(\d+)>\s*<(\d+)>\s*</box>")
 
 
-def load_detector(query):
+def load_detector(query, *, generation_mode="hybrid"):
     from mlx_vlm import load
     from mlx_vlm.prompt_utils import apply_chat_template
     from mlx_vlm.utils import prepare_inputs
@@ -39,7 +39,7 @@ def load_detector(query):
         inputs = prepare_inputs(processor, images=[image], prompts=prompt)
         input_ids = inputs.pop("input_ids")
         inputs.pop("attention_mask", None)
-        tokens = model.pbd_generate(input_ids, generation_mode="hybrid", max_tokens=256, **inputs)
+        tokens = model.pbd_generate(input_ids, generation_mode=generation_mode, max_tokens=256, **inputs)
         response = processor.decode(tokens, skip_special_tokens=False)
         boxes = []
         for match in BOX_PATTERN.findall(response):
@@ -105,7 +105,7 @@ def serve_camera():
 
     with HTTPServer(("127.0.0.1", 8765), CameraHandler) as server:
         print("Loading LocateAnything…", flush=True)
-        detect = load_detector(ROVER_QUERY)
+        detect = load_detector(ROVER_QUERY, generation_mode="fast")
         print("LocateAnything camera service ready at http://127.0.0.1:8765", flush=True)
         try:
             server.serve_forever()

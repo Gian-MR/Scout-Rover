@@ -1,5 +1,6 @@
 import { createRoverAssociation } from "../../../../vision/rover-association.js";
 import { detectAprilTag } from "../../../../vision/apriltag/detect-tag.js";
+import { createWheelEstimator } from "../../../../vision/rover-wheels.js";
 
 const sampleInterval = 250;
 const maxFrameAge = 1000;
@@ -9,6 +10,8 @@ export function createCarTracking(onChange, { loadDetector, maxObservationAge, m
   const association = createRoverAssociation(maxObservationAge);
   const frame = document.createElement("canvas");
   const context = frame.getContext("2d");
+  const estimateWheels = createWheelEstimator();
+  let wheels = null;
   let detector = null;
   let generation = 0;
   let inFlight = null;
@@ -32,11 +35,13 @@ export function createCarTracking(onChange, { loadDetector, maxObservationAge, m
     lastSampleAt = -Infinity;
     lastSampleTime = null;
     association.reset();
+    wheels = null;
     show("waiting");
   }
 
   function expire(now) {
     const observation = association.expire(now);
+    if (!observation.box && !observation.candidates.length) wheels = null;
     if (observation !== displayed) show(observation.state, observation);
   }
 
@@ -45,6 +50,9 @@ export function createCarTracking(onChange, { loadDetector, maxObservationAge, m
     expire,
     get observation() {
       return association.observation;
+    },
+    get wheels() {
+      return wheels;
     },
     async sample(video, now) {
       lastFrameAt = now;
@@ -80,11 +88,16 @@ export function createCarTracking(onChange, { loadDetector, maxObservationAge, m
         if (generation !== sampledGeneration) return;
         association.expire(performance.now());
         const observation = association.update(boxes, tag, sampledAt);
+        const score = (box) => box.confidence ?? box.width * box.height;
+        const strongest = boxes.reduce((best, box) => !best || score(box) > score(best) ? box : best, null);
+        const current = strongest && (observation.box === strongest || observation.candidates.includes(strongest));
+        wheels = current ? estimateWheels(frame, strongest) : null;
         show(observation.state, observation);
       } catch {
         if (generation === sampledGeneration) {
           detector = null;
           association.reset();
+          wheels = null;
           show("unavailable");
         }
       } finally {
