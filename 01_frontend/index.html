@@ -222,9 +222,15 @@
           <div class="response" id="benchDiagnostic" hidden>
             <h4 id="diagnosticTitle"></h4><div id="wheelMount"></div>
             <div class="readouts"><span>Requested <b id="benchCommand"></b></span><span>Simulated feedback <b id="benchFeedback"></b></span></div>
-            <div class="scaled-chart"><div id="diagnosticScale"></div><svg viewBox="0 0 300 50" preserveAspectRatio="none" aria-label="Two-second command and feedback trace"><path class="command" id="commandPath"/><path class="feedback" id="feedbackPath"/></svg></div>
-            <small>0 s <span>2 s</span></small><p id="testResult" role="status"></p>
+            <p id="testResult" role="status"></p>
           </div></div></div>
+        <section class="bench-graphs" aria-labelledby="benchGraphsTitle">
+          <div class="bench-graphs-heading">
+            <h2 id="benchGraphsTitle">Response graphs</h2>
+            <div class="bench-graph-legend"><span>Requested</span><span>Simulated feedback</span></div>
+          </div>
+          <div id="benchGraphs"></div>
+        </section>
       </section>
     </main>
     <script src="/vendor/aruco/cv.js"></script>
