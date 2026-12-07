@@ -4,6 +4,7 @@ import { createCarTracking } from "./car-tracking.js";
 import { drawRoverTrack } from "./car-overlay.js";
 import { detectAprilTag } from "../../../../vision/apriltag/detect-tag.js";
 import { drawTag } from "./tag-overlay.js";
+import { bindLiveDepth } from "./live-depth.js";
 import { bindTagTelemetry } from "./tag-telemetry.js";
 export let source = "demo";
 export let detected = null;
@@ -17,6 +18,7 @@ let stream = null,
   lastFrameTime = null;
 
 export function bindCamera(onSourceChange, draw) {
+  const changeDepthSource = bindLiveDepth(video);
   const carStatus = $("carDetectionStatus");
   const modelControls = $("roverModels");
   const modelButtons = [...modelControls.querySelectorAll("button[data-model]")];
@@ -120,6 +122,7 @@ export function bindCamera(onSourceChange, draw) {
   function showSource(s) {
     release();
     source = s;
+    changeDepthSource(s);
     syncYoloFrameCallback();
     tagTelemetry.changeSource(s);
     $("markerLink").hidden = s === "demo";
