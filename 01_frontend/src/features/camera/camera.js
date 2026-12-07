@@ -18,7 +18,13 @@ let stream = null,
   lastFrameTime = null;
 
 export function bindCamera(onSourceChange, draw) {
-  const changeDepthSource = bindLiveDepth(video);
+  const changeDepthSource = bindLiveDepth(video, () => {
+    if (!carTracking) return;
+    const { observation, wheels } = carTracking.overlay;
+    const geometry = tagTelemetry.roverGeometry;
+    const frame = { videoWidth: video.videoWidth, videoHeight: video.videoHeight };
+    return (ctx, width, height) => drawRoverTrack(ctx, observation, geometry, frame, width, height, wheels);
+  });
   const carStatus = $("carDetectionStatus");
   const modelControls = $("roverModels");
   const modelButtons = [...modelControls.querySelectorAll("button[data-model]")];

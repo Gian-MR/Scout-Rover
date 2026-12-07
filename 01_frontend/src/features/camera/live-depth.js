@@ -16,7 +16,7 @@ const palette = Array.from({ length: 256 }, (_, index) => {
   return inferno[low].map((color, channel) => color + (inferno[high][channel] - color) * (position - low));
 });
 
-export function bindLiveDepth(video) {
+export function bindLiveDepth(video, captureRoverOverlay) {
   const toggle = $("liveDepth");
   const comparison = $("depthComparison");
   const status = $("depthStatus");
@@ -32,7 +32,7 @@ export function bindLiveDepth(video) {
   const nativeContext = nativeInput.getContext("2d");
   const heatmap = document.createElement("canvas");
   const heatmapContext = heatmap.getContext("2d");
-  let active, animation, lastTime;
+  let active, animation, lastTime, drawSampleOverlay;
 
   function setStatus(message) {
     if (status.textContent !== message) status.textContent = message;
@@ -44,6 +44,7 @@ export function bindLiveDepth(video) {
     active = null;
     cancelAnimationFrame(animation);
     lastTime = undefined;
+    drawSampleOverlay = undefined;
     toggle.setAttribute("aria-pressed", "false");
     comparison.hidden = true;
     screen.hidden = false;
@@ -72,6 +73,8 @@ export function bindLiveDepth(video) {
       if (sample.height !== video.videoHeight) sample.height = video.videoHeight;
       try {
         sampleContext.drawImage(video, 0, 0);
+        // Pair the overlay with the sampled frame before depth inference starts.
+        drawSampleOverlay = captureRoverOverlay();
         if (current.worker) {
           const frame = await createImageBitmap(sample);
           if (active === current) current.worker.postMessage({ frame }, [frame]);
@@ -135,7 +138,9 @@ export function bindLiveDepth(video) {
       if (canvas.width !== sample.width) canvas.width = sample.width;
       if (canvas.height !== sample.height) canvas.height = sample.height;
     }
-    original.getContext("2d").drawImage(sample, 0, 0);
+    const originalContext = original.getContext("2d");
+    originalContext.drawImage(sample, 0, 0);
+    drawSampleOverlay?.(originalContext, original.width, original.height);
     map.getContext("2d").drawImage(heatmap, 0, 0, map.width, map.height);
     comparison.dataset.frame = lastTime;
     comparison.dataset.backend = backend;
