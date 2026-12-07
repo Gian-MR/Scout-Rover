@@ -1,0 +1,79 @@
+import { followsBox } from "./rover-association.js";
+
+// Small changes get damped. Large changes catch up without another model update.
+const responseToMotion = (movement) => Math.min(1, 0.28 + movement * 3);
+const blend = (previous, current, response) => previous + (current - previous) * response;
+
+function alignWheels(points, previous) {
+  let bestOffset = 0;
+  let bestError = Infinity;
+  // The estimator can return a different starting corner while keeping cyclic order.
+  for (let offset = 0; offset < points.length; offset++) {
+    let error = 0;
+    for (let index = 0; index < points.length; index++) {
+      const point = points[(index + offset) % points.length];
+      error += (point.x - previous[index].x) ** 2 + (point.y - previous[index].y) ** 2;
+    }
+    if (error < bestError) {
+      bestError = error;
+      bestOffset = offset;
+    }
+  }
+  return { points: points.slice(bestOffset).concat(points.slice(0, bestOffset)), error: bestError };
+}
+
+export function createRoverOverlaySmoother() {
+  let previous = null;
+  return {
+    reset() {
+      previous = null;
+    },
+    update(observation, wheels) {
+      const matched = Boolean(observation.box);
+      const rawBox = observation.box ?? (observation.candidates.length === 1 ? observation.candidates[0] : null);
+      if (!rawBox) {
+        previous = null;
+        return { observation, wheels };
+      }
+      // Keep wheel motion in box-relative coordinates so the skeleton follows the filtered box.
+      let localWheels = wheels?.map(({ x, y }) => ({
+        x: (x - rawBox.x) / rawBox.width,
+        y: (y - rawBox.y) / rawBox.height,
+      })) ?? null;
+      let box = rawBox;
+      if (previous?.matched === matched && followsBox(rawBox, previous.rawBox)) {
+        const last = previous.box;
+        const response = responseToMotion(Math.max(
+          Math.abs(rawBox.x - last.x) / rawBox.width,
+          Math.abs(rawBox.y - last.y) / rawBox.height,
+          Math.abs(rawBox.width - last.width) / rawBox.width,
+          Math.abs(rawBox.height - last.height) / rawBox.height,
+        ));
+        box = {
+          ...rawBox,
+          x: blend(last.x, rawBox.x, response),
+          y: blend(last.y, rawBox.y, response),
+          width: blend(last.width, rawBox.width, response),
+          height: blend(last.height, rawBox.height, response),
+        };
+        if (localWheels && previous.wheels) {
+          const { points, error } = alignWheels(localWheels, previous.wheels);
+          const wheelResponse = responseToMotion(Math.sqrt(error / points.length));
+          localWheels = points.map(({ x, y }, index) => ({
+            x: blend(previous.wheels[index].x, x, wheelResponse),
+            y: blend(previous.wheels[index].y, y, wheelResponse),
+          }));
+        }
+      }
+      previous = { matched, rawBox, box, wheels: localWheels };
+      if (box === rawBox) return { observation, wheels };
+      return {
+        observation: matched ? { ...observation, box } : { ...observation, candidates: [box] },
+        wheels: localWheels?.map(({ x, y }) => ({
+          x: box.x + x * box.width,
+          y: box.y + y * box.height,
+        })) ?? null,
+      };
+    },
+  };
+}

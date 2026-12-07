@@ -20,7 +20,7 @@ function matchesTag(box, tag) {
   );
 }
 
-function followsBox(box, previous) {
+export function followsBox(box, previous) {
   const left = Math.max(box.x, previous.x);
   const top = Math.max(box.y, previous.y);
   const right = Math.min(box.x + box.width, previous.x + previous.width);

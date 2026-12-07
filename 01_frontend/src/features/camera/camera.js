@@ -47,6 +47,7 @@ export function bindCamera(onSourceChange, draw) {
   }, options);
   const trackers = {
     yolo: trackWith("yolo", {
+      smoothOverlay: true,
       async loadDetector() {
         const { createRcCarDetector } = await import("../../../../vision/yolo/inference/rc-car-detector.js");
         return createRcCarDetector();
@@ -258,7 +259,8 @@ export function bindCamera(onSourceChange, draw) {
 export function drawCameraOverlays(ctx, width, height) {
   if (source === "demo") return;
   if (carTracking) {
-    drawRoverTrack(ctx, carTracking.observation, tagTelemetry.roverGeometry, video, width, height, carTracking.wheels);
+    const { observation, wheels } = carTracking.overlay;
+    drawRoverTrack(ctx, observation, tagTelemetry.roverGeometry, video, width, height, wheels);
   }
   drawTag(ctx, detected, video, width, height);
 }

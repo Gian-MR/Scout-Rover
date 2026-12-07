@@ -1,4 +1,5 @@
 import { createRoverAssociation } from "../../../../vision/rover-association.js";
+import { createRoverOverlaySmoother } from "../../../../vision/rover-overlay.js";
 import { detectAprilTag } from "../../../../vision/apriltag/detect-tag.js";
 import { createWheelEstimator } from "../../../../vision/rover-wheels.js";
 
@@ -6,11 +7,15 @@ const sampleInterval = 250;
 const maxFrameAge = 1000;
 const maxSampleWidth = 640;
 
-export function createCarTracking(onChange, { loadDetector, maxObservationAge, maxSampleHeight = Infinity }) {
+export function createCarTracking(onChange, {
+  loadDetector, maxObservationAge, maxSampleHeight = Infinity, smoothOverlay = false,
+}) {
   const association = createRoverAssociation(maxObservationAge);
   const frame = document.createElement("canvas");
   const context = frame.getContext("2d");
   const estimateWheels = createWheelEstimator();
+  const smoother = smoothOverlay ? createRoverOverlaySmoother() : null;
+  let overlay = null;
   let wheels = null;
   let detector = null;
   let generation = 0;
@@ -36,23 +41,26 @@ export function createCarTracking(onChange, { loadDetector, maxObservationAge, m
     lastSampleTime = null;
     association.reset();
     wheels = null;
+    overlay = null;
+    smoother?.reset();
     show("waiting");
   }
 
   function expire(now) {
     const observation = association.expire(now);
     if (!observation.box && !observation.candidates.length) wheels = null;
-    if (observation !== displayed) show(observation.state, observation);
+    if (observation !== displayed) {
+      overlay = null;
+      smoother?.reset();
+      show(observation.state, observation);
+    }
   }
 
   return {
     reset,
     expire,
-    get observation() {
-      return association.observation;
-    },
-    get wheels() {
-      return wheels;
+    get overlay() {
+      return overlay ?? { observation: association.observation, wheels };
     },
     async sample(video, now) {
       lastFrameAt = now;
@@ -89,15 +97,19 @@ export function createCarTracking(onChange, { loadDetector, maxObservationAge, m
         association.expire(performance.now());
         const observation = association.update(boxes, tag, sampledAt);
         const score = (box) => box.confidence ?? box.width * box.height;
-        const strongest = boxes.reduce((best, box) => !best || score(box) > score(best) ? box : best, null);
+        const matched = smoother && boxes.includes(observation.box) ? observation.box : null;
+        const strongest = matched ?? boxes.reduce((best, box) => !best || score(box) > score(best) ? box : best, null);
         const current = strongest && (observation.box === strongest || observation.candidates.includes(strongest));
         wheels = current ? estimateWheels(frame, strongest) : null;
+        overlay = smoother?.update(observation, wheels) ?? null;
         show(observation.state, observation);
       } catch {
         if (generation === sampledGeneration) {
           detector = null;
           association.reset();
           wheels = null;
+          overlay = null;
+          smoother?.reset();
           show("unavailable");
         }
       } finally {
