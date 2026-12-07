@@ -214,13 +214,7 @@ export function bindCamera(onSourceChange, draw) {
     if (restoreFocus) expand.focus({ preventScroll: true });
   }
 
-  document.addEventListener("fullscreenchange", syncFullscreen);
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !expandedInPage) return;
-    expandedInPage = false;
-    syncFullscreen();
-  });
-  expand.onclick = async () => {
+  async function toggleFullscreen() {
     if (expandedInPage) {
       expandedInPage = false;
       syncFullscreen();
@@ -236,7 +230,24 @@ export function bindCamera(onSourceChange, draw) {
       expandedInPage = true;
       syncFullscreen();
     }
-  };
+  }
+
+  document.addEventListener("fullscreenchange", syncFullscreen);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && expandedInPage) {
+      expandedInPage = false;
+      syncFullscreen();
+      return;
+    }
+    if (
+      event.key.toLowerCase() !== "f" || event.defaultPrevented || event.repeat ||
+      event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+      event.target?.isContentEditable || event.target?.closest?.("input, textarea, select")
+    ) return;
+    event.preventDefault();
+    void toggleFullscreen();
+  });
+  expand.onclick = toggleFullscreen;
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) resetTracking();
     syncYoloFrameCallback();
