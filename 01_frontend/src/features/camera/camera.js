@@ -21,6 +21,8 @@ export function bindCamera(onSourceChange, draw) {
   const modelControls = $("roverModels");
   const modelButtons = [...modelControls.querySelectorAll("button[data-model]")];
   let selectedModel = "yolo";
+  let yoloFrameCallback = null;
+  let lastYoloFrameTime = null;
 
   function updateCarStatus(state, observation) {
     const message = {
@@ -67,14 +69,37 @@ export function bindCamera(onSourceChange, draw) {
       carTracking.reset();
       selectedModel = model;
       carTracking = trackers[model];
+      syncYoloFrameCallback();
       for (const choice of modelButtons) {
         choice.setAttribute("aria-pressed", String(choice.dataset.model === model));
       }
     };
   }
 
+  function usesYoloVideoFrames() {
+    return selectedModel === "yolo" && typeof video.requestVideoFrameCallback === "function";
+  }
+
+  function syncYoloFrameCallback() {
+    if (source === "demo" || document.hidden || !usesYoloVideoFrames()) {
+      if (yoloFrameCallback !== null) video.cancelVideoFrameCallback(yoloFrameCallback);
+      yoloFrameCallback = lastYoloFrameTime = null;
+    } else if (yoloFrameCallback === null) {
+      yoloFrameCallback = video.requestVideoFrameCallback(sampleYoloFrame);
+    }
+  }
+
+  function sampleYoloFrame(_now, { mediaTime }) {
+    yoloFrameCallback = null;
+    syncYoloFrameCallback();
+    if (yoloFrameCallback === null || video.seeking || mediaTime === lastYoloFrameTime) return;
+    if (lastYoloFrameTime !== null && mediaTime < lastYoloFrameTime) resetTracking();
+    lastYoloFrameTime = mediaTime;
+    void carTracking.sample(video, performance.now());
+  }
+
   function resetTracking() {
-    detected = lastFrameTime = null;
+    detected = lastFrameTime = lastYoloFrameTime = null;
     carTracking.reset();
     tagTelemetry.resetObservation(performance.now());
   }
@@ -93,6 +118,7 @@ export function bindCamera(onSourceChange, draw) {
   function showSource(s) {
     release();
     source = s;
+    syncYoloFrameCallback();
     tagTelemetry.changeSource(s);
     $("markerLink").hidden = s === "demo";
     carStatus.hidden = s === "demo";
@@ -205,18 +231,21 @@ export function bindCamera(onSourceChange, draw) {
   };
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) resetTracking();
+    syncYoloFrameCallback();
   });
   video.addEventListener("seeking", resetTracking);
   video.addEventListener("resize", resetTracking);
   setInterval(() => {
     if (source === "demo" || document.hidden) return;
     const now = performance.now();
+    const frameDriven = usesYoloVideoFrames();
     if (!video.seeking && video.readyState >= 2 && video.currentTime !== lastFrameTime) {
-      if (lastFrameTime !== null && video.currentTime < lastFrameTime) resetTracking();
+      if (!frameDriven && lastFrameTime !== null && video.currentTime < lastFrameTime) resetTracking();
       lastFrameTime = video.currentTime;
       detected = detectAprilTag(video);
       tagTelemetry.update(detected, video, now);
-      void carTracking.sample(video, now);
+      if (frameDriven) carTracking.expire(now);
+      else void carTracking.sample(video, now);
     } else {
       detected = tagTelemetry.refresh(now);
       carTracking.expire(now);
