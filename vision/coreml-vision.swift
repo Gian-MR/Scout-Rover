@@ -1,0 +1,110 @@
+import CoreImage
+import CoreML
+import Foundation
+
+enum VisionError: Error {
+    case invalidImage
+    case unsupportedModel
+    case missingOutput
+    case pixelBuffer(CVReturn)
+}
+
+struct VisionModel {
+    let model: MLModel
+    let input: CVPixelBuffer
+    let task: String
+    let context = CIContext()
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+
+    init(url: URL, task: String) throws {
+        self.task = task
+        let configuration = MLModelConfiguration()
+        configuration.computeUnits = .all
+        model = try MLModel(contentsOf: url, configuration: configuration)
+        guard let size = model.modelDescription.inputDescriptionsByName["image"]?.imageConstraint else {
+            throw VisionError.unsupportedModel
+        }
+        var buffer: CVPixelBuffer?
+        let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
+        let result = CVPixelBufferCreate(
+            nil, size.pixelsWide, size.pixelsHigh, kCVPixelFormatType_32BGRA, attributes, &buffer
+        )
+        guard result == kCVReturnSuccess, let buffer else { throw VisionError.pixelBuffer(result) }
+        input = buffer
+    }
+
+    func predict(imageData: Data) throws -> (width: Int, height: Int, pixels: Data) {
+        guard let image = CIImage(data: imageData), image.extent.width > 0, image.extent.height > 0 else {
+            throw VisionError.invalidImage
+        }
+        let width = CVPixelBufferGetWidth(input)
+        let height = CVPixelBufferGetHeight(input)
+        let resized = image.transformed(by: CGAffineTransform(
+            scaleX: CGFloat(width) / image.extent.width,
+            y: CGFloat(height) / image.extent.height
+        ))
+        context.render(resized, to: input, bounds: resized.extent, colorSpace: colorSpace)
+        let features = try MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: input)])
+        let prediction = try model.prediction(from: features)
+        if task == "yolo" {
+            return try detections(from: prediction)
+        }
+        return try depthMap(from: prediction)
+    }
+
+    private func detections(from prediction: any MLFeatureProvider) throws -> (Int, Int, Data) {
+        guard let outputName = model.modelDescription.outputDescriptionsByName.keys.first,
+              let output = prediction.featureValue(for: outputName)?.multiArrayValue,
+              output.shape.map(\.intValue) == [1, 300, 6] else {
+            throw VisionError.missingOutput
+        }
+        var values = [Float]()
+        values.reserveCapacity(output.count)
+        for row in 0..<300 {
+            for column in 0..<6 {
+                values.append(output[[0, NSNumber(value: row), NSNumber(value: column)]].floatValue)
+            }
+        }
+        return (6, 300, values.withUnsafeBytes { Data($0) })
+    }
+
+    private func depthMap(from prediction: any MLFeatureProvider) throws -> (Int, Int, Data) {
+        guard let depth = prediction.featureValue(for: "depth")?.imageBufferValue else {
+            throw VisionError.missingOutput
+        }
+        let outputWidth = CVPixelBufferGetWidth(depth)
+        let outputHeight = CVPixelBufferGetHeight(depth)
+        guard CVPixelBufferGetPixelFormatType(depth) == kCVPixelFormatType_OneComponent16Half else {
+            throw VisionError.unsupportedModel
+        }
+        let lock = CVPixelBufferLockBaseAddress(depth, .readOnly)
+        guard lock == kCVReturnSuccess else { throw VisionError.pixelBuffer(lock) }
+        defer { CVPixelBufferUnlockBaseAddress(depth, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(depth) else { throw VisionError.missingOutput }
+        let stride = CVPixelBufferGetBytesPerRow(depth)
+        var values = [Float](repeating: 0, count: outputWidth * outputHeight)
+        for row in 0..<outputHeight {
+            let inputRow = base.advanced(by: row * stride).assumingMemoryBound(to: Float16.self)
+            for column in 0..<outputWidth {
+                values[row * outputWidth + column] = Float(inputRow[column])
+            }
+        }
+        let pixels = values.withUnsafeBytes { Data($0) }
+        return (outputWidth, outputHeight, pixels)
+    }
+}
+
+let model = try VisionModel(
+    url: URL(fileURLWithPath: CommandLine.arguments[1]), task: CommandLine.arguments[2]
+)
+let stdout = FileHandle.standardOutput
+while let line = readLine() {
+    do {
+        guard let imageData = Data(base64Encoded: line) else { throw VisionError.invalidImage }
+        let result = try autoreleasepool { try model.predict(imageData: imageData) }
+        try stdout.write(contentsOf: Data("\(result.width) \(result.height) \(result.pixels.base64EncodedString())\n".utf8))
+    } catch {
+        try stdout.write(contentsOf: Data("error\n".utf8))
+        FileHandle.standardError.write(Data("\(error)\n".utf8))
+    }
+}

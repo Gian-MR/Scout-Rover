@@ -27,7 +27,7 @@ export function bindCamera(onSourceChange, draw) {
   let lastYoloFrameTime = null;
 
   function updateCarStatus(state, observation) {
-    const message = {
+    const description = {
       waiting: "Rover tracker waiting for video",
       loading: "Loading rover detector",
       searching: observation.candidates.length ? "Car detected · tag unconfirmed" : "Waiting for a car and its tag",
@@ -38,6 +38,8 @@ export function bindCamera(onSourceChange, draw) {
         ? "LocateAnything unavailable · start the local service and retry"
         : "Rover detector unavailable",
     }[state];
+    const backend = state === "waiting" || state === "loading" ? null : carTracking?.backend;
+    const message = backend ? `${description} · ${backend}` : description;
     carStatus.dataset.state = state;
     if (carStatus.textContent !== message) carStatus.textContent = message;
     tagTelemetry.setRover(observation, video, performance.now());

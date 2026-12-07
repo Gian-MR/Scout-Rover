@@ -21,28 +21,35 @@ export function bindLiveDepth(video) {
   const map = $("depthMap");
   const sample = document.createElement("canvas");
   const sampleContext = sample.getContext("2d");
+  const nativeInput = document.createElement("canvas");
+  // Apple's Core ML export has a fixed input size.
+  nativeInput.width = 518;
+  nativeInput.height = 392;
+  const nativeContext = nativeInput.getContext("2d");
   const heatmap = document.createElement("canvas");
   const heatmapContext = heatmap.getContext("2d");
-  let worker, animation, lastTime;
+  let active, animation, lastTime;
 
   function setStatus(message) {
     if (status.textContent !== message) status.textContent = message;
   }
 
   function stop() {
-    worker?.terminate();
-    worker = null;
+    active?.abort.abort();
+    active?.worker?.terminate();
+    active = null;
     cancelAnimationFrame(animation);
     lastTime = undefined;
     toggle.setAttribute("aria-pressed", "false");
     comparison.hidden = true;
     screen.hidden = false;
     delete comparison.dataset.frame;
+    delete comparison.dataset.backend;
     original.width = map.width = 1;
   }
 
   function fail(current, error) {
-    if (worker !== current) return;
+    if (active !== current) return;
     console.error("Live depth:", error);
     stop();
     status.hidden = false;
@@ -51,26 +58,58 @@ export function bindLiveDepth(video) {
 
   function nextFrame(current) {
     animation = requestAnimationFrame(async () => {
-      if (worker !== current) return;
+      if (active !== current) return;
       if (document.hidden || video.readyState < 2 || video.seeking || video.currentTime === lastTime) {
         nextFrame(current);
         return;
       }
       lastTime = video.currentTime;
-      sample.width = video.videoWidth;
-      sample.height = video.videoHeight;
+      if (sample.width !== video.videoWidth) sample.width = video.videoWidth;
+      if (sample.height !== video.videoHeight) sample.height = video.videoHeight;
       try {
         sampleContext.drawImage(video, 0, 0);
-        const frame = await createImageBitmap(sample);
-        if (worker === current) current.postMessage({ frame }, [frame]);
-        else frame.close();
+        if (current.worker) {
+          const frame = await createImageBitmap(sample);
+          if (active === current) current.worker.postMessage({ frame }, [frame]);
+          else frame.close();
+        } else {
+          await nativeFrame(current);
+        }
       } catch (error) {
         fail(current, error);
       }
     });
   }
 
-  function render({ depth, width, height }) {
+  async function nativeFrame(current) {
+    nativeContext.drawImage(sample, 0, 0, nativeInput.width, nativeInput.height);
+    const jpeg = await new Promise((resolve) => nativeInput.toBlob(resolve, "image/jpeg", 0.85));
+    if (active !== current) return;
+    try {
+      const response = await fetch("/api/vision/depth", {
+        method: "POST",
+        body: jpeg,
+        signal: AbortSignal.any([current.abort.signal, AbortSignal.timeout(current.ready ? 5000 : 120000)]),
+      });
+      if (response.status === 429) {
+        nextFrame(current);
+        return;
+      }
+      if (!response.ok) throw new Error("Core ML endpoint unavailable");
+      const width = Number(response.headers.get("X-Depth-Width"));
+      const height = Number(response.headers.get("X-Depth-Height"));
+      const depth = new Float32Array(await response.arrayBuffer());
+      if (!width || !height || depth.length !== width * height) throw new Error("Invalid Core ML depth image");
+      if (active !== current) return;
+      current.ready = true;
+      render({ depth, width, height }, "coreml");
+      nextFrame(current);
+    } catch {
+      if (active === current) startBrowser(current);
+    }
+  }
+
+  function render({ depth, width, height }, backend) {
     let low = Infinity, high = -Infinity;
     for (const value of depth) {
       if (!Number.isFinite(value)) continue;
@@ -95,40 +134,44 @@ export function bindLiveDepth(video) {
     original.getContext("2d").drawImage(sample, 0, 0);
     map.getContext("2d").drawImage(heatmap, 0, 0, map.width, map.height);
     comparison.dataset.frame = lastTime;
+    comparison.dataset.backend = backend;
     comparison.hidden = false;
     screen.hidden = true;
-    setStatus("Relative depth · yellow near, purple far");
+    setStatus(`Relative depth · ${backend === "coreml" ? "Core ML" : "browser CPU"} · yellow near, purple far`);
+  }
+
+  function startBrowser(current) {
+    setStatus("Loading browser depth");
+    const worker = new Worker(new URL("../../../../vision/depth/depth.worker.js", import.meta.url), { type: "module" });
+    current.worker = worker;
+    lastTime = undefined;
+    worker.onmessage = ({ data }) => {
+      if (active !== current) return;
+      try {
+        if (data.error) throw new Error(data.error);
+        if (data.ready) setStatus("Waiting for depth frames");
+        else render(data, "wasm");
+        nextFrame(current);
+      } catch (error) {
+        fail(current, error);
+      }
+    };
+    worker.onerror = (event) => fail(current, event.message || "The browser depth worker could not start.");
+    worker.postMessage({});
   }
 
   toggle.onclick = () => {
-    if (worker) {
+    if (active) {
       stop();
       status.hidden = true;
       return;
     }
     status.hidden = false;
-    setStatus("Loading Depth Anything");
-    let current;
-    try {
-      current = new Worker(new URL("../../../../vision/depth/depth.worker.js", import.meta.url), { type: "module" });
-      worker = current;
-      toggle.setAttribute("aria-pressed", "true");
-      current.onmessage = ({ data }) => {
-        if (worker !== current) return;
-        try {
-          if (data.error) throw new Error(data.error);
-          if (data.ready) setStatus("Waiting for depth frames");
-          else render(data);
-          nextFrame(current);
-        } catch (error) {
-          fail(current, error);
-        }
-      };
-      current.onerror = (error) => fail(current, error.message);
-      current.postMessage({});
-    } catch (error) {
-      fail(current ?? null, error);
-    }
+    setStatus("Starting live depth");
+    const current = { abort: new AbortController(), ready: false, worker: null };
+    active = current;
+    toggle.setAttribute("aria-pressed", "true");
+    nextFrame(current);
   };
 
   return (source) => {

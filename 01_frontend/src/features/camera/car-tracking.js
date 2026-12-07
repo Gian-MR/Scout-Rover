@@ -73,6 +73,7 @@ export function createCarTracking(onChange, {
       // The first sample can retry and report a failure if preloading fails.
       if (!detector) void prepareDetector().catch(() => {});
     },
+    get backend() { return detector?.backend; },
     get overlay() {
       return overlay ?? { observation: association.observation, wheels };
     },
