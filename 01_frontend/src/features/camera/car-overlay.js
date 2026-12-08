@@ -1,8 +1,8 @@
-import { videoFit } from "./video-frame.js";
+import { frameFit } from "./video-frame.js";
 
-export function drawRoverTrack(ctx, observation, geometry, video, canvasWidth, canvasHeight, wheels) {
+export function drawRoverTrack(ctx, observation, geometry, media, canvasWidth, canvasHeight, wheels) {
   if (!observation || (!observation.box && !observation.candidates.length)) return;
-  const frame = videoFit(video, canvasWidth, canvasHeight);
+  const frame = frameFit(media, canvasWidth, canvasHeight);
   if (!frame) return;
 
   ctx.save();

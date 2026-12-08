@@ -25,7 +25,7 @@ export function createCarTracking(onChange, {
   let state = "waiting";
   let lastFrameAt = null;
   let lastSampleAt = -Infinity;
-  let lastSampleTime = null;
+  let lastSampleKey = null;
   let displayed = association.observation;
 
   function show(nextState, observation = association.observation) {
@@ -40,7 +40,7 @@ export function createCarTracking(onChange, {
     inFlight?.abort();
     lastFrameAt = null;
     lastSampleAt = -Infinity;
-    lastSampleTime = null;
+    lastSampleKey = null;
     association.reset();
     wheels = null;
     overlay = null;
@@ -78,11 +78,12 @@ export function createCarTracking(onChange, {
     get overlay() {
       return overlay ?? { observation: association.observation, wheels };
     },
-    async sample(video, now) {
+    async sample(getFrame, now, still = false) {
       lastFrameAt = now;
-      expire(now);
+      if (still && getFrame()?.key === lastSampleKey) return;
+      if (!still) expire(now);
       const interval = detector?.backend === "Core ML" ? coreMLSampleInterval : sampleInterval;
-      if (inFlight || state === "unavailable" || now - lastSampleAt < interval) return;
+      if (inFlight || state === "unavailable" || (!still && now - lastSampleAt < interval)) return;
       const sampledGeneration = generation;
       inFlight = new AbortController();
       try {
@@ -91,27 +92,27 @@ export function createCarTracking(onChange, {
           await prepareDetector();
         }
         const sampledAt = performance.now();
-        const { videoWidth, videoHeight, currentTime, readyState } = video;
+        const media = getFrame();
         if (
-          generation !== sampledGeneration || readyState < 2 || !videoWidth || !videoHeight ||
-          sampledAt - lastFrameAt > maxFrameAge || lastSampleTime === currentTime
+          generation !== sampledGeneration || !media || media.still !== still ||
+          (!still && sampledAt - lastFrameAt > maxFrameAge) || lastSampleKey === media.key
         ) return;
 
-        const scale = Math.min(1, maxSampleWidth / videoWidth, maxSampleHeight / videoHeight);
-        const width = Math.max(1, Math.round(videoWidth * scale));
-        const height = Math.max(1, Math.round(videoHeight * scale));
+        const scale = Math.min(1, maxSampleWidth / media.width, maxSampleHeight / media.height);
+        const width = Math.max(1, Math.round(media.width * scale));
+        const height = Math.max(1, Math.round(media.height * scale));
         if (frame.width !== width || frame.height !== height) {
           frame.width = width;
           frame.height = height;
         }
-        // Both detectors read this snapshot before the next video frame can affect the match.
-        context.drawImage(video, 0, 0, width, height);
+        // Both detectors read the same snapshot.
+        context.drawImage(media.drawable, 0, 0, width, height);
         lastSampleAt = sampledAt;
-        lastSampleTime = currentTime;
+        lastSampleKey = media.key;
         const tag = detectAprilTag(frame);
         const boxes = await detector.detect(frame, inFlight.signal);
         if (generation !== sampledGeneration) return;
-        association.expire(performance.now());
+        if (!still) association.expire(performance.now());
         const observation = association.update(boxes, tag, sampledAt);
         const score = (box) => box.confidence ?? box.width * box.height;
         const matched = smoother && boxes.includes(observation.box) ? observation.box : null;

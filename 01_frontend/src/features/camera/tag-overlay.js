@@ -1,8 +1,8 @@
-import { videoFit } from "./video-frame.js";
+import { frameFit } from "./video-frame.js";
 
-export function drawTag(ctx, detection, video, w, h) {
+export function drawTag(ctx, detection, media, w, h) {
   if (!detection) return;
-  const fit = videoFit(video, w, h);
+  const fit = frameFit(media, w, h);
   if (!fit) return;
   const toCanvas = (p) => ({
     x: fit.left + p.x * fit.width,
