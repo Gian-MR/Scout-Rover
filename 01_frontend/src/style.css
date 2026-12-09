@@ -467,7 +467,7 @@ section {
 .car-detection-status[data-state="confirmed"] {
   color: #a1ffca;
 }
-.car-detection-status[data-state="coasting"] {
+.car-detection-status[data-state="recovering"] {
   color: #8bc5ff;
 }
 .car-detection-status[data-state="lost"],
@@ -962,6 +962,13 @@ section{scroll-margin-top:76px}main{max-width:1650px}.heading{border-bottom:1px 
 .telemetry-meta,
 .tag-status {
   color: var(--muted);
+  font-size: 12px;
+}
+.tag-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
   font-size: 12px;
 }
 .fleet,

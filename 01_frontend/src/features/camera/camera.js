@@ -28,6 +28,17 @@ function getFrame() {
   return source === "images" ? imageSource.frame : readVideoFrame(video);
 }
 
+export function selectCameraRover(event) {
+  const frame = getFrame();
+  if (!frame || !carTracking) return false;
+  const bounds = screen.getBoundingClientRect();
+  const viewport = frameFit(frame, bounds.width, bounds.height);
+  const x = (event.clientX - bounds.left - viewport.left) / viewport.width;
+  const y = (event.clientY - bounds.top - viewport.top) / viewport.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return false;
+  return carTracking.select({ x, y }, performance.now(), frame.still);
+}
+
 export function bindCamera(onSourceChange, draw, onImageChange) {
   const depth = bindLiveDepth(getFrame, (frame) => {
     const { observation, wheels } = carTracking.overlay;
@@ -38,10 +49,26 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
       if (frame.still) drawTag(ctx, tag, frame, width, height);
     };
   });
+  const tagToggle = $("enableAprilTag");
+  const markerLink = $("markerLink");
+  function updateTag(frame, now) {
+    detected = tagToggle.checked && frame ? detectAprilTag(frame.drawable) : null;
+    tagTelemetry.update(detected, frame, now);
+  }
+
+  tagToggle.checked = false;
+  tagToggle.onchange = () => {
+    const now = performance.now();
+    tagTelemetry.setEnabled(tagToggle.checked, now);
+    markerLink.hidden = source === "demo" || !tagToggle.checked;
+    updateTag(getFrame(), now);
+    depth.refreshImageOverlay();
+    draw();
+  };
+
   imageSource = bindImageSource((frame, file, replacing) => {
     resetTracking();
-    detected = detectAprilTag(frame.drawable);
-    tagTelemetry.update(detected, frame, performance.now());
+    updateTag(frame, performance.now());
     depth.changeImage();
     onImageChange(file, replacing);
   });
@@ -53,14 +80,14 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   let lastYoloFrameTime = null;
 
   function updateCarStatus(state, observation) {
-    const searching = source === "images" ? "No car detected in this image" : "Waiting for a car and its tag";
+    const searching = source === "images" ? "No car detected in this image" : "Waiting for a car";
     const description = {
       waiting: "Rover tracker waiting for a frame",
       loading: "Loading rover detector",
-      searching: observation.candidates.length ? "Car detected · tag unconfirmed" : searching,
-      confirmed: "Rover confirmed",
-      coasting: "Tag temporarily lost · following last match",
-      lost: observation.candidates.length ? "Rover track lost · car unconfirmed" : "Confirmed rover track lost",
+      searching: observation.candidates.length ? "Car detected · click your rover to lock" : searching,
+      confirmed: "Rover locked",
+      recovering: "Looking for rover near its last position",
+      lost: "Rover lost · click your rover to re-lock",
       unavailable: selectedModel === "locate"
         ? "LocateAnything unavailable · start the local service and retry"
         : "Rover detector unavailable",
@@ -70,6 +97,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     carStatus.dataset.state = state;
     if (carStatus.textContent !== message) carStatus.textContent = message;
     tagTelemetry.setRover(observation, getFrame(), performance.now());
+    if (source !== "demo") renderTrackingStatus();
     depth.refreshImageOverlay();
     draw();
   }
@@ -158,12 +186,15 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     imageSource.setActive(s === "images");
     syncYoloFrameCallback();
     tagTelemetry.changeSource(s);
-    $("markerLink").hidden = s === "demo";
+    markerLink.hidden = s === "demo" || !tagToggle.checked;
     carStatus.hidden = s === "demo";
     modelControls.hidden = s === "demo";
     $("source").value = s;
     screen.classList.toggle("live", s !== "demo");
     screen.dataset.source = s;
+    screen.setAttribute("aria-label", s === "demo"
+      ? "Course view. Click to place a goal. Use arrow keys and Enter to place with keyboard."
+      : "Camera view. Click or tap a detected car to lock the rover. Use arrow keys and Enter to place an annotation.");
     $("feed").textContent = {
       demo: "2D SIMULATION",
       device: "DEVICE CAMERA",
@@ -302,12 +333,11 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     if (frame && frame.key !== lastFrameTime) {
       if (!frameDriven && lastFrameTime !== null && frame.key < lastFrameTime) resetTracking();
       lastFrameTime = frame.key;
-      detected = detectAprilTag(frame.drawable);
-      tagTelemetry.update(detected, frame, now);
+      if (tagToggle.checked) updateTag(frame, now);
       if (frameDriven) carTracking.expire(now);
       else void carTracking.sample(getFrame, now);
     } else {
-      detected = tagTelemetry.refresh(now);
+      if (tagToggle.checked) detected = tagTelemetry.refresh(now);
       carTracking.expire(now);
     }
     renderTrackingStatus();
@@ -327,12 +357,12 @@ export function drawCameraOverlays(ctx, width, height) {
 
 export function renderTrackingStatus(roverOnline) {
   const label = $("trackLabel");
+  const observation = carTracking?.overlay.observation;
   const [state, message] = source === "demo"
     ? roverOnline ? ["simulated", "Simulated rover"] : ["offline", "Rover link offline"]
-    : detected ? ["tracked", "Rover tag tracked"]
-    : source === "images"
-      ? ["searching", imageSource.frame ? "No rover tag in this image" : "Open images to inspect"]
-      : ["searching", "Tracking lost · show rover tag"];
+    : observation?.box ? ["tracked", "Tracking rover"]
+    : observation?.state === "recovering" ? ["searching", "Recovering lock"]
+    : ["searching", "No rover lock"];
   label.parentElement.dataset.state = state;
   if (label.textContent !== message) label.textContent = message;
 }

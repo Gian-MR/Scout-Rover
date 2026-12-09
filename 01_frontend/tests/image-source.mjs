@@ -63,7 +63,13 @@ try {
   await waitForPhoto("photo2.png · 1 of 2");
   assert.equal(await previous.isDisabled(), true);
   await firstLocate;
-  await page.locator("#trackLabel").filter({ hasText: "Rover tag tracked" }).waitFor();
+  const tagToggle = page.getByRole("checkbox", { name: "Enable AprilTag telemetry" });
+  const tagStatus = page.locator('[data-tag-field="status"]');
+  assert.equal(await tagToggle.isChecked(), false);
+  assert.equal(await tagStatus.textContent(), "Off");
+  await tagToggle.check();
+  await tagStatus.filter({ hasText: "Tag 0 visible" }).waitFor();
+  assert.equal(await page.locator("#trackLabel").textContent(), "No rover lock");
 
   const screen = page.locator("#screen");
   const bounds = await screen.boundingBox();
@@ -77,16 +83,22 @@ try {
   await waitForPhoto("photo10.png · 2 of 2");
   assert.equal(await next.isDisabled(), true);
   assert.equal(await page.locator("#coords").textContent(), "—");
-  await page.locator("#carDetectionStatus").filter({ hasText: "Car detected · tag unconfirmed" }).waitFor();
+  const carStatus = page.locator("#carDetectionStatus");
+  await carStatus.filter({ hasText: "Car detected · click your rover to lock" }).waitFor();
+  await screen.click({ position: { x: bounds.width / 2, y: bounds.height / 2 } });
+  await carStatus.filter({ hasText: "Rover locked" }).waitFor();
+  assert.equal(await page.locator("#coords").textContent(), "—", "Selecting a detection does not place a goal");
+  await tagToggle.uncheck();
+  assert.equal(await tagStatus.textContent(), "Off");
   await page.waitForTimeout(2200);
   assert.equal(locateRequests, 2, "The detector runs once per displayed photo");
-  assert.match(await page.locator("#carDetectionStatus").textContent(), /Car detected/);
+  assert.match(await carStatus.textContent(), /Rover locked/);
   await previous.click();
   await waitForPhoto("photo2.png · 1 of 2");
   assert.equal(await page.locator("#coords").textContent(), goal);
   await page.getByRole("button", { name: "YOLO MAE" }).click();
   await page.locator("#carDetectionStatus").filter({ hasText: /Core ML|browser CPU/i }).waitFor();
-  assert.match(await page.locator("#trackLabel").textContent(), /Rover tag tracked/);
+  assert.equal(await page.locator("#trackLabel").textContent(), "No rover lock");
 
   let depthRequests = 0;
   const firstDepth = page.waitForRequest("**/api/vision/depth");

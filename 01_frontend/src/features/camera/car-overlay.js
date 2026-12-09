@@ -15,13 +15,7 @@ export function drawRoverTrack(ctx, observation, geometry, media, canvasWidth, c
   for (const candidate of observation.candidates) {
     drawDetection(ctx, frame, candidate, "#ff7474");
   }
-  if (observation.box) {
-    const coasting = observation.state === "coasting";
-    drawDetection(
-      ctx, frame, observation.box, coasting ? "#8bc5ff" : "#a1ffca",
-      coasting ? null : geometry, coasting,
-    );
-  }
+  if (observation.box) drawDetection(ctx, frame, observation.box, "#a1ffca", geometry);
   if (wheels) drawSkeleton(ctx, frame, wheels);
   ctx.restore();
 }
@@ -67,7 +61,7 @@ function drawSkeleton(ctx, frame, points) {
   }
 }
 
-function drawDetection(ctx, frame, box, color, geometry, dashed = false) {
+function drawDetection(ctx, frame, box, color, geometry) {
   const toCanvas = ({ x, y }) => ({
     x: frame.left + x * frame.width,
     y: frame.top + y * frame.height,
@@ -87,7 +81,6 @@ function drawDetection(ctx, frame, box, color, geometry, dashed = false) {
     }
   };
 
-  if (dashed) ctx.setLineDash([5, 4]);
   trace();
   ctx.strokeStyle = "#08120e";
   ctx.lineWidth = 4;
@@ -95,7 +88,6 @@ function drawDetection(ctx, frame, box, color, geometry, dashed = false) {
   ctx.strokeStyle = color;
   ctx.lineWidth = 2;
   ctx.stroke();
-  ctx.setLineDash([]);
 
   if (geometry?.heading) {
     const start = toCanvas(geometry.heading.from);

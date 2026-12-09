@@ -1,6 +1,5 @@
-import { createRoverAssociation } from "../../../../vision/rover-tracking/rover-association.js";
+import { containsPoint, createRoverAssociation } from "../../../../vision/rover-tracking/rover-association.js";
 import { createRoverOverlaySmoother } from "../../../../vision/rover-tracking/rover-overlay.js";
-import { detectAprilTag } from "../../../../vision/apriltag/detect-tag.js";
 import { createWheelEstimator } from "../../../../vision/rover-tracking/rover-wheels.js";
 
 const sampleInterval = 250;
@@ -78,6 +77,21 @@ export function createCarTracking(onChange, {
     get overlay() {
       return overlay ?? { observation: association.observation, wheels };
     },
+    select(point, now, still) {
+      if (!still) expire(now);
+      const observation = overlay?.observation ?? association.observation;
+      const hits = observation.candidates
+        .map((box, index) => containsPoint(box, point) ? index : -1)
+        .filter((index) => index >= 0);
+      if (observation.box && containsPoint(observation.box, point)) return true;
+      if (hits.length === 0) return false;
+      if (hits.length === 1 && association.select(hits[0])) {
+        overlay = wheels = null;
+        smoother?.reset();
+        show("confirmed");
+      }
+      return true;
+    },
     async sample(getFrame, now, still = false) {
       lastFrameAt = now;
       if (still && getFrame()?.key === lastSampleKey) return;
@@ -105,15 +119,13 @@ export function createCarTracking(onChange, {
           frame.width = width;
           frame.height = height;
         }
-        // Both detectors read the same snapshot.
         context.drawImage(media.drawable, 0, 0, width, height);
         lastSampleAt = sampledAt;
         lastSampleKey = media.key;
-        const tag = detectAprilTag(frame);
         const boxes = await detector.detect(frame, inFlight.signal);
         if (generation !== sampledGeneration) return;
         if (!still) association.expire(performance.now());
-        const observation = association.update(boxes, tag, sampledAt);
+        const observation = association.update(boxes, sampledAt);
         const score = (box) => box.confidence ?? box.width * box.height;
         const matched = smoother && boxes.includes(observation.box) ? observation.box : null;
         const strongest = matched ?? boxes.reduce((best, box) => !best || score(box) > score(best) ? box : best, null);

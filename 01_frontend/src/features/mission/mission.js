@@ -9,7 +9,7 @@ import { createRoverTelemetry } from "./rover-telemetry.js";
 import { $, icon, icons } from "../../shared/dom.js";
 import { log } from "../session/activity.js";
 import { vehicles, bindFleet } from "../fleet/fleet.js";
-import { bindCamera, drawCameraOverlays, renderTrackingStatus, imageViewport, source } from "../camera/camera.js";
+import { bindCamera, drawCameraOverlays, renderTrackingStatus, imageViewport, selectCameraRover, source } from "../camera/camera.js";
 let rover = { ...HOME },
   target = null,
   route = [],
@@ -265,7 +265,7 @@ function cancelObstacleDrag() {
 }
 screen.onclick = (event) => {
   const point = pointInView(event);
-  if (tool !== "block" && point) place(point);
+  if (tool !== "block" && !selectCameraRover(event) && point) place(point);
 };
 screen.onpointerdown = (event) => {
   if (tool !== "block" || event.button !== 0 || obstacleDrag) return;

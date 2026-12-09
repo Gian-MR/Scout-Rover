@@ -1,3 +1,4 @@
+import { containsPoint } from "../../../../vision/rover-tracking/rover-association.js";
 import { $ } from "../../shared/dom.js";
 import {
   cameraIntrinsics,
@@ -20,6 +21,7 @@ export function bindTagTelemetry() {
     [...panel.querySelectorAll("[data-tag-field]")].map((el) => [el.dataset.tagField, el]),
   );
   let source = "demo";
+  let enabled = false;
   let settings = null;
   let latest = null;
   let position = null;
@@ -45,12 +47,15 @@ export function bindTagTelemetry() {
 
   function updateRoverGeometry() {
     roverGeometry = null;
-    if (!rover?.tag || !activeFrame) return;
-    const heading = getTagHeading(rover.tag);
+    if (!latest || !rover?.box || !activeFrame) return;
+    const matches = (box) => containsPoint(box, latest.center) &&
+      latest.corners.every((corner) => containsPoint(box, corner, 0.08));
+    if (!matches(rover.box) || rover.candidates.some(matches)) return;
+    const heading = getTagHeading(latest);
     let outline = null;
     if (settings?.footprint) {
       const camera = cameraIntrinsics(settings.calibration, activeFrame.width, activeFrame.height);
-      const pose = estimateTagPose(rover.tag, settings.roverSide, camera);
+      const pose = estimateTagPose(latest, settings.roverSide, camera);
       outline = projectRoverFootprint(pose, camera, settings.footprint);
     }
     roverGeometry = { heading, outline };
@@ -93,16 +98,16 @@ export function bindTagTelemetry() {
       Math.atan2(position[0], position[2]),
       Math.atan2(-position[1], Math.hypot(position[0], position[2])),
     ].map(angle).join(" / ");
-    const heading = roverGeometry?.heading;
+    const heading = activeFrame && getTagHeading(latest);
     const headingDegrees = heading && degrees(Math.atan2(
       (heading.to.x - heading.from.x) * activeFrame.width,
       (heading.from.y - heading.to.y) * activeFrame.height,
     ));
     const values = {
-      status: source === "demo" ? "Choose a camera source" : latest ? "Tag 0 visible" : "Searching for rover tag",
+      status: !enabled ? "Off" : source === "demo" ? "Choose a camera source" : latest ? "Tag 0 visible" : "Searching for tag 0",
       image: latest && [latest.center.x, latest.center.y].map((n) => Math.round(n * 100) + "%").join(" / "),
       age: source === "images" || lastSeen == null ? null : (Math.max(0, now - lastSeen) / 1000).toFixed(1) + " s",
-      confidence: Number.isFinite(rover?.box?.confidence) ? Math.round(rover.box.confidence * 100) + "%" : null,
+      confidence: enabled && Number.isFinite(rover?.box?.confidence) ? Math.round(rover.box.confidence * 100) + "%" : null,
       heading: heading ? ((Math.round(headingDegrees) + 360) % 360) + "°" : null,
       range: position && Math.hypot(...position).toFixed(2) + " m",
       bearing,
@@ -122,6 +127,12 @@ export function bindTagTelemetry() {
 
   return {
     resetObservation,
+    setEnabled(next, now) {
+      enabled = next;
+      latest = position = lastSeen = null;
+      updateRoverGeometry();
+      render(now);
+    },
     get roverGeometry() {
       return roverGeometry;
     },
@@ -144,10 +155,14 @@ export function bindTagTelemetry() {
       if (tag) lastSeen = now;
       const camera = calibrationForFrame(frame);
       position = estimateTagPosition(tag, settings?.roverSide, camera);
+      updateRoverGeometry();
       render(now);
     },
     refresh(now) {
-      if (lastSeen != null && now - lastSeen > 1000) latest = position = null;
+      if (latest && now - lastSeen > 1000) {
+        latest = position = null;
+        updateRoverGeometry();
+      }
       render(now);
       return latest;
     },
