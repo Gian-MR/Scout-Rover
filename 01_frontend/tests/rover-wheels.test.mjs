@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { estimateWheelPoints } from "../../vision/rover-wheels.js";
+import { estimateWheelPoints } from "../../vision/rover-tracking/rover-wheels.js";
 
 function frameWithWheels(centers) {
   const width = 160;

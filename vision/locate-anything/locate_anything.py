@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["mlx-vlm==0.8.3", "pillow"]
 # ///
-"""Test LocateAnything on a saved image with `uv run vision/locate_anything.py IMAGE QUERY`.
+"""Test LocateAnything on a saved image with `uv run vision/locate-anything/locate_anything.py IMAGE QUERY`.
 
 The Apple Silicon MLX runtime downloads the checkpoint to the Hugging Face
 cache on first use. Set HF_HUB_OFFLINE=1 to reuse it without network access.

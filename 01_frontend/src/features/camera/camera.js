@@ -65,7 +65,7 @@ export function bindCamera(onSourceChange, draw) {
     }),
     locate: trackWith("locate", {
       async loadDetector() {
-        const { createLocateAnythingDetector } = await import("../../../../vision/locate-anything-detector.js");
+        const { createLocateAnythingDetector } = await import("../../../../vision/locate-anything/locate-anything-detector.js");
         return createLocateAnythingDetector();
       },
       maxObservationAge: 2000,

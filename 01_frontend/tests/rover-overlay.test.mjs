@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createRoverOverlaySmoother } from "../../vision/rover-overlay.js";
+import { createRoverOverlaySmoother } from "../../vision/rover-tracking/rover-overlay.js";
 
 const rover = { x: 0.25, y: 0.25, width: 0.3, height: 0.2, confidence: 0.8 };
 const wheels = [

@@ -26,11 +26,11 @@ On the lower-detail version of `frame_000511`, where the rover is partly cut off
 Use the one-class MAE148 dataset YAML prepared by the existing notebook and the 50-epoch checkpoint. The ONNX evaluation used Ultralytics 8.4.96 and ONNX Runtime 1.32.0.
 
 ```sh
-python vision/yolo/detail_training.py "$MAE148_DATA" vision/runs/mae148-detail-data
-python vision/yolo/finetune.py "$MAE148_CHECKPOINT" \
+python vision/yolo/tools/detail_training.py "$MAE148_DATA" vision/runs/mae148-detail-data
+python vision/yolo/tools/finetune.py "$MAE148_CHECKPOINT" \
   --data vision/runs/mae148-detail-data/data.yaml --device mps \
   --run vision/runs/mae148-finetune-detail --augmentation light
-python vision/yolo/benchmark.py \
+python vision/yolo/tools/benchmark.py \
   --data "$MAE148_DATA" --output vision/runs/mae148-validation.json \
   vision/yolo/models/rc-car-yolo26n-mae148-v5.onnx \
   vision/runs/mae148-finetune-detail/weights/best.onnx

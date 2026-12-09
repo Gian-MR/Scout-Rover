@@ -1,7 +1,7 @@
-import { createRoverAssociation } from "../../../../vision/rover-association.js";
-import { createRoverOverlaySmoother } from "../../../../vision/rover-overlay.js";
+import { createRoverAssociation } from "../../../../vision/rover-tracking/rover-association.js";
+import { createRoverOverlaySmoother } from "../../../../vision/rover-tracking/rover-overlay.js";
 import { detectAprilTag } from "../../../../vision/apriltag/detect-tag.js";
-import { createWheelEstimator } from "../../../../vision/rover-wheels.js";
+import { createWheelEstimator } from "../../../../vision/rover-tracking/rover-wheels.js";
 
 const sampleInterval = 250;
 const coreMLSampleInterval = 0;

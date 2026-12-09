@@ -11,7 +11,7 @@ const packageName = "DepthAnythingV2SmallF16.mlpackage";
 const modelUrl = "https://huggingface.co/apple/coreml-depth-anything-v2-small/resolve/cfef6f6f2a70783dedc0bfae40cecbc2052285d3";
 const sources = ["Manifest.json", "Data/com.apple.CoreML/model.mlmodel", "Data/com.apple.CoreML/weights/weight.bin"];
 const swiftSource = fileURLToPath(new URL("./coreml-vision.swift", import.meta.url));
-const yoloModel = fileURLToPath(new URL("./yolo/models/rc-car-yolo26n-mae148-v5.mlpackage", import.meta.url));
+const yoloModel = fileURLToPath(new URL("./models/rc-car-yolo26n-mae148-v5.mlpackage", import.meta.url));
 const maxFrameBytes = 2 * 1024 * 1024;
 
 async function modelPackage() {

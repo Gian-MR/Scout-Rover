@@ -22,6 +22,6 @@ Export **Ultralytics YOLO Pose 1.0** with images. Verify that the exported point
 Check the export, then start a training run on the Mac GPU.
 
 ```sh
-python3 vision/yolo/train_rc_pose.py vision/datasets/mae148-rc-pose --check
-uv run --python 3.12 --with ultralytics python vision/yolo/train_rc_pose.py vision/datasets/mae148-rc-pose
+python3 vision/yolo/tools/train_rc_pose.py vision/datasets/mae148-rc-pose --check
+uv run --python 3.12 --with ultralytics python vision/yolo/tools/train_rc_pose.py vision/datasets/mae148-rc-pose
 ```

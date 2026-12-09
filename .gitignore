@@ -3,3 +3,4 @@ dist/
 test-results/
 /vision/datasets/
 /vision/runs/
+/vision/**/__pycache__/

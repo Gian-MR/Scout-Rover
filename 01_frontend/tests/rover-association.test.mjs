@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createRoverAssociation } from "../../vision/rover-association.js";
+import { createRoverAssociation } from "../../vision/rover-tracking/rover-association.js";
 
 const rover = { x: 0.2, y: 0.2, width: 0.3, height: 0.2, confidence: 0.6 };
 const other = { ...rover, x: 0.6, confidence: 0.9 };
