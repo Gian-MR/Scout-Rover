@@ -12,14 +12,24 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(process.env.STATION_URL || "http://127.0.0.1:5178");
 
-  async function png(name, color, width, height, withTag = false) {
-    const base64 = await page.evaluate(async ({ color, width, height, withTag }) => {
+  async function png(name, color, width, height, { withTag = false, withWheels = false } = {}) {
+    const base64 = await page.evaluate(async ({ color, width, height, withTag, withWheels }) => {
       const canvas = document.createElement("canvas");
       canvas.width = width;
       canvas.height = height;
       const context = canvas.getContext("2d");
       context.fillStyle = color;
       context.fillRect(0, 0, width, height);
+      if (withWheels) {
+        context.fillStyle = "#c0c0c0";
+        context.fillRect(width * 0.18, height * 0.18, width * 0.64, height * 0.64);
+        context.fillStyle = "#242526";
+        for (const [x, y] of [[0.30, 0.32], [0.68, 0.32], [0.68, 0.68], [0.30, 0.68]]) {
+          context.beginPath();
+          context.ellipse(x * width, y * height, 13, 10, 0, 0, 2 * Math.PI);
+          context.fill();
+        }
+      }
       if (withTag) {
         const tag = new Image();
         tag.src = "/rover-tag.svg";
@@ -27,12 +37,12 @@ try {
         context.drawImage(tag, 46, 142, 100, 100);
       }
       return canvas.toDataURL().split(",")[1];
-    }, { color, width, height, withTag });
+    }, { color, width, height, withTag, withWheels });
     return { name, mimeType: "image/png", buffer: Buffer.from(base64, "base64") };
   }
 
-  const first = await png("photo2.png", "red", 192, 384, true);
-  const second = await png("photo10.png", "blue", 96, 48);
+  const first = await png("photo2.png", "red", 192, 384, { withTag: true });
+  const second = await png("photo10.png", "blue", 320, 160, { withWheels: true });
   await mkdir(join(folder, "nested"));
   await writeFile(join(folder, first.name), first.buffer);
   await writeFile(join(folder, "nested", second.name), second.buffer);
@@ -85,8 +95,19 @@ try {
   assert.equal(await page.locator("#coords").textContent(), "—");
   const carStatus = page.locator("#carDetectionStatus");
   await carStatus.filter({ hasText: "Car detected · click your rover to lock" }).waitFor();
+  const skeletonPixels = () => page.locator("#overlay").evaluate((canvas) => {
+    const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] === 139 && data[i + 1] === 220 && data[i + 2] === 255 && data[i + 3] === 255) count++;
+    }
+    return count;
+  });
+  const initialSkeletonPixels = await skeletonPixels();
+  assert.ok(initialSkeletonPixels > 0, "The detected car has a wheel skeleton");
   await screen.click({ position: { x: bounds.width / 2, y: bounds.height / 2 } });
   await carStatus.filter({ hasText: "Rover locked" }).waitFor();
+  assert.equal(await skeletonPixels(), initialSkeletonPixels, "Locking the car preserves its wheel skeleton");
   assert.equal(await page.locator("#coords").textContent(), "—", "Selecting a detection does not place a goal");
   await tagToggle.uncheck();
   assert.equal(await tagStatus.textContent(), "Off");

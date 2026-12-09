@@ -16,7 +16,7 @@ export function createCarTracking(onChange, {
   const estimateWheels = createWheelEstimator();
   const smoother = smoothOverlay ? createRoverOverlaySmoother() : null;
   let overlay = null;
-  let wheels = null;
+  let wheelOverlay = null;
   let detector = null;
   let loadingDetector = null;
   let generation = 0;
@@ -41,7 +41,7 @@ export function createCarTracking(onChange, {
     lastSampleAt = -Infinity;
     lastSampleKey = null;
     association.reset();
-    wheels = null;
+    wheelOverlay = null;
     overlay = null;
     smoother?.reset();
     show("waiting");
@@ -49,12 +49,17 @@ export function createCarTracking(onChange, {
 
   function expire(now) {
     const observation = association.expire(now);
-    if (!observation.box && !observation.candidates.length) wheels = null;
+    if (!observation.box && !observation.candidates.length) wheelOverlay = null;
     if (observation !== displayed) {
       overlay = null;
       smoother?.reset();
       show(observation.state, observation);
     }
+  }
+
+  function updateOverlay(observation) {
+    overlay = smoother?.update(observation, wheelOverlay?.points ?? null) ?? null;
+    show(observation.state, observation);
   }
 
   function prepareDetector() {
@@ -75,7 +80,7 @@ export function createCarTracking(onChange, {
     },
     get backend() { return detector?.backend; },
     get overlay() {
-      return overlay ?? { observation: association.observation, wheels };
+      return overlay ?? { observation: association.observation, wheels: wheelOverlay?.points ?? null };
     },
     select(point, now, still) {
       if (!still) expire(now);
@@ -86,9 +91,13 @@ export function createCarTracking(onChange, {
       if (observation.box && containsPoint(observation.box, point)) return true;
       if (hits.length === 0) return false;
       if (hits.length === 1 && association.select(hits[0])) {
-        overlay = wheels = null;
+        const selected = association.observation.box;
+        if (wheelOverlay?.box !== selected) {
+          // An in-flight video sample may already have replaced the displayed detection's pixels.
+          wheelOverlay = still || !inFlight ? { box: selected, points: estimateWheels(frame, selected) } : null;
+        }
         smoother?.reset();
-        show("confirmed");
+        updateOverlay(association.observation);
       }
       return true;
     },
@@ -127,17 +136,16 @@ export function createCarTracking(onChange, {
         if (!still) association.expire(performance.now());
         const observation = association.update(boxes, sampledAt);
         const score = (box) => box.confidence ?? box.width * box.height;
-        const matched = smoother && boxes.includes(observation.box) ? observation.box : null;
-        const strongest = matched ?? boxes.reduce((best, box) => !best || score(box) > score(best) ? box : best, null);
-        const current = strongest && (observation.box === strongest || observation.candidates.includes(strongest));
-        wheels = current ? estimateWheels(frame, strongest) : null;
-        overlay = smoother?.update(observation, wheels) ?? null;
-        show(observation.state, observation);
+        const box = observation.box ?? observation.candidates.reduce(
+          (best, candidate) => !best || score(candidate) > score(best) ? candidate : best, null,
+        );
+        wheelOverlay = box && boxes.includes(box) ? { box, points: estimateWheels(frame, box) } : null;
+        updateOverlay(observation);
       } catch {
         if (generation === sampledGeneration) {
           detector = null;
           association.reset();
-          wheels = null;
+          wheelOverlay = null;
           overlay = null;
           smoother?.reset();
           show("unavailable");
