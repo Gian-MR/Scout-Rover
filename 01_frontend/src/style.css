@@ -926,7 +926,6 @@ section{scroll-margin-top:76px}main{max-width:1650px}.heading{border-bottom:1px 
   container: telemetry / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
-  align-items: start;
   gap: 12px;
   margin-top: 16px;
 }
