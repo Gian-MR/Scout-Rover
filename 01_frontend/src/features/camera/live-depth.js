@@ -16,7 +16,7 @@ const palette = Array.from({ length: 256 }, (_, index) => {
   return inferno[low].map((color, channel) => color + (inferno[high][channel] - color) * (position - low));
 });
 
-export function bindLiveDepth(video, captureRoverOverlay) {
+export function bindLiveDepth(getFrame, captureRoverOverlay) {
   const toggle = $("liveDepth");
   const comparison = $("depthComparison");
   const status = $("depthStatus");
@@ -32,25 +32,32 @@ export function bindLiveDepth(video, captureRoverOverlay) {
   const nativeContext = nativeInput.getContext("2d");
   const heatmap = document.createElement("canvas");
   const heatmapContext = heatmap.getContext("2d");
-  let active, animation, lastTime, drawSampleOverlay;
+  let active = null;
+  let animation = null;
+  let renderedImage = null;
 
   function setStatus(message) {
     if (status.textContent !== message) status.textContent = message;
+  }
+
+  function clearComparison() {
+    comparison.hidden = true;
+    screen.hidden = false;
+    delete comparison.dataset.frame;
+    delete comparison.dataset.backend;
+    original.width = map.width = 1;
+    renderedImage = null;
   }
 
   function stop() {
     active?.abort.abort();
     active?.worker?.terminate();
     active = null;
-    cancelAnimationFrame(animation);
-    lastTime = undefined;
-    drawSampleOverlay = undefined;
+    if (animation !== null) cancelAnimationFrame(animation);
+    animation = null;
+    sample.width = sample.height = 1;
     toggle.setAttribute("aria-pressed", "false");
-    comparison.hidden = true;
-    screen.hidden = false;
-    delete comparison.dataset.frame;
-    delete comparison.dataset.backend;
-    original.width = map.width = 1;
+    clearComparison();
   }
 
   function fail(current, error) {
@@ -61,34 +68,50 @@ export function bindLiveDepth(video, captureRoverOverlay) {
     setStatus("Depth unavailable. Select Live depth to retry.");
   }
 
+  function canPresent(current, submitted) {
+    return active === current && (!submitted.still || getFrame()?.key === submitted.key);
+  }
+
   function nextFrame(current) {
-    animation = requestAnimationFrame(async () => {
+    if (active !== current || animation !== null || current.loadingWorker || current.pending) return;
+    animation = requestAnimationFrame(() => {
+      animation = null;
       if (active !== current) return;
-      if (document.hidden || video.readyState < 2 || video.seeking || video.currentTime === lastTime) {
-        nextFrame(current);
+      const frame = getFrame();
+      if (document.hidden || !frame || frame.key === current.lastKey) {
+        if (!current.images) nextFrame(current);
         return;
       }
-      lastTime = video.currentTime;
-      if (sample.width !== video.videoWidth) sample.width = video.videoWidth;
-      if (sample.height !== video.videoHeight) sample.height = video.videoHeight;
-      try {
-        sampleContext.drawImage(video, 0, 0);
-        // Pair the overlay with the sampled frame before depth inference starts.
-        drawSampleOverlay = captureRoverOverlay();
-        if (current.worker) {
-          const frame = await createImageBitmap(sample);
-          if (active === current) current.worker.postMessage({ frame }, [frame]);
-          else frame.close();
-        } else {
-          await nativeFrame(current);
-        }
-      } catch (error) {
-        fail(current, error);
-      }
+      void sampleFrame(current, frame);
     });
   }
 
-  async function nativeFrame(current) {
+  async function sampleFrame(current, frame) {
+    current.lastKey = frame.key;
+    current.pending = frame;
+    if (sample.width !== frame.width) sample.width = frame.width;
+    if (sample.height !== frame.height) sample.height = frame.height;
+    try {
+      sampleContext.drawImage(frame.drawable, 0, 0);
+      current.sampleOverlay = captureRoverOverlay(frame);
+      if (current.worker) {
+        const bitmap = await createImageBitmap(sample);
+        if (active === current) current.worker.postMessage({ frame: bitmap }, [bitmap]);
+        else bitmap.close();
+      } else {
+        await nativeFrame(current, frame);
+      }
+    } catch (error) {
+      fail(current, error);
+    }
+  }
+
+  function completeFrame(current, frame) {
+    current.pending = null;
+    if (!frame.still || current.lastKey !== getFrame()?.key) nextFrame(current);
+  }
+
+  async function nativeFrame(current, frame) {
     nativeContext.drawImage(sample, 0, 0, nativeInput.width, nativeInput.height);
     const jpeg = await new Promise((resolve) => nativeInput.toBlob(resolve, "image/jpeg", 0.85));
     if (active !== current) return;
@@ -98,8 +121,10 @@ export function bindLiveDepth(video, captureRoverOverlay) {
         body: jpeg,
         signal: AbortSignal.any([current.abort.signal, AbortSignal.timeout(current.ready ? 5000 : 120000)]),
       });
+      if (active !== current) return;
       if (response.status === 429) {
-        nextFrame(current);
+        current.lastKey = null;
+        completeFrame(current, frame);
         return;
       }
       if (!response.ok) throw new Error("Core ML endpoint unavailable");
@@ -109,14 +134,21 @@ export function bindLiveDepth(video, captureRoverOverlay) {
       if (!width || !height || depth.length !== width * height) throw new Error("Invalid Core ML depth image");
       if (active !== current) return;
       current.ready = true;
-      render({ depth, width, height }, "coreml");
-      nextFrame(current);
+      if (canPresent(current, frame)) render({ depth, width, height }, "coreml", current, frame);
+      completeFrame(current, frame);
     } catch {
       if (active === current) startBrowser(current);
     }
   }
 
-  function render({ depth, width, height }, backend) {
+  function drawOriginal(frame, drawOverlay) {
+    const context = original.getContext("2d");
+    if (frame.still) context.clearRect(0, 0, original.width, original.height);
+    context.drawImage(frame.still ? frame.drawable : sample, 0, 0);
+    drawOverlay?.(context, original.width, original.height);
+  }
+
+  function render({ depth, width, height }, backend, current, frame) {
     let low = Infinity, high = -Infinity;
     for (const value of depth) {
       if (!Number.isFinite(value)) continue;
@@ -138,11 +170,10 @@ export function bindLiveDepth(video, captureRoverOverlay) {
       if (canvas.width !== sample.width) canvas.width = sample.width;
       if (canvas.height !== sample.height) canvas.height = sample.height;
     }
-    const originalContext = original.getContext("2d");
-    originalContext.drawImage(sample, 0, 0);
-    drawSampleOverlay?.(originalContext, original.width, original.height);
+    drawOriginal(frame, frame.still ? captureRoverOverlay(frame) : current.sampleOverlay);
     map.getContext("2d").drawImage(heatmap, 0, 0, map.width, map.height);
-    comparison.dataset.frame = lastTime;
+    renderedImage = frame.still ? frame : null;
+    comparison.dataset.frame = frame.key;
     comparison.dataset.backend = backend;
     comparison.hidden = false;
     screen.hidden = true;
@@ -153,14 +184,22 @@ export function bindLiveDepth(video, captureRoverOverlay) {
     setStatus("Loading browser depth");
     const worker = new Worker(new URL("../../../../vision/depth/depth.worker.js", import.meta.url), { type: "module" });
     current.worker = worker;
-    lastTime = undefined;
+    current.pending = null;
+    current.lastKey = null;
+    current.loadingWorker = true;
     worker.onmessage = ({ data }) => {
       if (active !== current) return;
       try {
-        if (data.error) throw new Error(data.error);
-        if (data.ready) setStatus("Waiting for depth frames");
-        else render(data, "wasm");
-        nextFrame(current);
+        if (data.ready) {
+          current.loadingWorker = false;
+          setStatus(current.images ? "Waiting for an image" : "Waiting for depth frames");
+          nextFrame(current);
+          return;
+        }
+        const frame = current.pending;
+        if (data.error && (!frame || canPresent(current, frame))) throw new Error(data.error);
+        if (frame && canPresent(current, frame)) render(data, "wasm", current, frame);
+        if (frame) completeFrame(current, frame);
       } catch (error) {
         fail(current, error);
       }
@@ -169,6 +208,7 @@ export function bindLiveDepth(video, captureRoverOverlay) {
     worker.postMessage({});
   }
 
+  let images = false;
   toggle.onclick = () => {
     if (active) {
       stop();
@@ -176,16 +216,43 @@ export function bindLiveDepth(video, captureRoverOverlay) {
       return;
     }
     status.hidden = false;
-    setStatus("Starting live depth");
-    const current = { abort: new AbortController(), ready: false, worker: null };
+    setStatus(images ? (getFrame() ? "Preparing image depth…" : "Waiting for an image") : "Starting live depth");
+    const current = {
+      abort: new AbortController(),
+      ready: false,
+      worker: null,
+      loadingWorker: false,
+      pending: null,
+      lastKey: null,
+      sampleOverlay: null,
+      images,
+    };
     active = current;
     toggle.setAttribute("aria-pressed", "true");
     nextFrame(current);
   };
 
-  return (source) => {
-    stop();
-    toggle.hidden = source === "demo";
-    status.hidden = true;
+  document.addEventListener("visibilitychange", () => {
+    if (active?.images && !document.hidden) nextFrame(active);
+  });
+
+  return {
+    changeSource(source) {
+      stop();
+      images = source === "images";
+      toggle.hidden = source === "demo";
+      status.hidden = true;
+    },
+    changeImage() {
+      if (!active?.images) return;
+      clearComparison();
+      setStatus("Preparing image depth…");
+      nextFrame(active);
+    },
+    refreshImageOverlay() {
+      if (renderedImage && getFrame()?.key === renderedImage.key) {
+        drawOriginal(renderedImage, captureRoverOverlay(renderedImage));
+      }
+    },
   };
 }

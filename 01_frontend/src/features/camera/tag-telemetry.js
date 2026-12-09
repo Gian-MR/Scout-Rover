@@ -26,30 +26,30 @@ export function bindTagTelemetry() {
   let lastSeen = null;
   let rover = null;
   let roverGeometry = null;
-  let activeVideo = null;
+  let activeFrame = null;
 
   function setCalibrationStatus(state, message) {
     if (note.dataset.state !== state) note.dataset.state = state;
     if (note.textContent !== message) note.textContent = message;
   }
 
-  function calibrationForVideo(video) {
+  function calibrationForFrame(frame) {
     if (!settings) return null;
-    const { videoWidth, videoHeight } = video;
-    const camera = cameraIntrinsics(settings.calibration, videoWidth, videoHeight);
+    const { width, height } = frame ?? {};
+    const camera = cameraIntrinsics(settings.calibration, width, height);
     if (camera) setCalibrationStatus("active", "Calibration active for this feed.");
-    else if (!videoWidth || !videoHeight) setCalibrationStatus("waiting", "Waiting for video.");
-    else setCalibrationStatus("error", "Calibration aspect ratio differs from the video.");
+    else if (!width || !height) setCalibrationStatus("waiting", "Waiting for a frame.");
+    else setCalibrationStatus("error", "Calibration aspect ratio differs from this frame.");
     return camera;
   }
 
   function updateRoverGeometry() {
     roverGeometry = null;
-    if (!rover?.tag || !activeVideo) return;
+    if (!rover?.tag || !activeFrame) return;
     const heading = getTagHeading(rover.tag);
     let outline = null;
     if (settings?.footprint) {
-      const camera = cameraIntrinsics(settings.calibration, activeVideo.videoWidth, activeVideo.videoHeight);
+      const camera = cameraIntrinsics(settings.calibration, activeFrame.width, activeFrame.height);
       const pose = estimateTagPose(rover.tag, settings.roverSide, camera);
       outline = projectRoverFootprint(pose, camera, settings.footprint);
     }
@@ -77,12 +77,13 @@ export function bindTagTelemetry() {
         throw new Error("Enter a positive width, front distance, and rear distance, or leave all three blank.");
       }
       settings = { calibration, roverSide, footprint: hasFootprint ? { width, front, rear } : null };
-      calibrationForVideo($("video"));
+      const camera = calibrationForFrame(activeFrame);
+      position = estimateTagPosition(latest, roverSide, camera);
     } catch (error) {
       settings = null;
+      position = null;
       setCalibrationStatus("error", error instanceof SyntaxError ? "Enter a valid JSON calibration profile." : error.message);
     }
-    position = null;
     updateRoverGeometry();
     render(performance.now());
   };
@@ -94,13 +95,13 @@ export function bindTagTelemetry() {
     ].map(angle).join(" / ");
     const heading = roverGeometry?.heading;
     const headingDegrees = heading && degrees(Math.atan2(
-      (heading.to.x - heading.from.x) * activeVideo.videoWidth,
-      (heading.from.y - heading.to.y) * activeVideo.videoHeight,
+      (heading.to.x - heading.from.x) * activeFrame.width,
+      (heading.from.y - heading.to.y) * activeFrame.height,
     ));
     const values = {
-      status: source === "demo" ? "Choose a camera or video" : latest ? "Tag 0 visible" : "Searching for rover tag",
+      status: source === "demo" ? "Choose a camera source" : latest ? "Tag 0 visible" : "Searching for rover tag",
       image: latest && [latest.center.x, latest.center.y].map((n) => Math.round(n * 100) + "%").join(" / "),
-      age: lastSeen == null ? null : (Math.max(0, now - lastSeen) / 1000).toFixed(1) + " s",
+      age: source === "images" || lastSeen == null ? null : (Math.max(0, now - lastSeen) / 1000).toFixed(1) + " s",
       confidence: Number.isFinite(rover?.box?.confidence) ? Math.round(rover.box.confidence * 100) + "%" : null,
       heading: heading ? ((Math.round(headingDegrees) + 360) % 360) + "°" : null,
       range: position && Math.hypot(...position).toFixed(2) + " m",
@@ -115,7 +116,7 @@ export function bindTagTelemetry() {
 
   function resetObservation(now) {
     latest = position = lastSeen = null;
-    rover = roverGeometry = activeVideo = null;
+    rover = roverGeometry = activeFrame = null;
     render(now);
   }
 
@@ -124,9 +125,9 @@ export function bindTagTelemetry() {
     get roverGeometry() {
       return roverGeometry;
     },
-    setRover(observation, video, now) {
+    setRover(observation, frame, now) {
       rover = observation;
-      activeVideo = video;
+      activeFrame = frame;
       updateRoverGeometry();
       render(now);
     },
@@ -134,13 +135,14 @@ export function bindTagTelemetry() {
       source = next;
       settings = null;
       setup.querySelector("fieldset").disabled = next === "demo";
-      setCalibrationStatus("waiting", next === "demo" ? "Select a camera or video to calibrate." : "Apply calibration for camera-relative measurements.");
+      setCalibrationStatus("waiting", next === "demo" ? "Select a camera source to calibrate." : "Apply calibration for camera-relative measurements.");
       resetObservation(performance.now());
     },
-    update(tag, video, now) {
+    update(tag, frame, now) {
+      activeFrame = frame;
       latest = tag;
       if (tag) lastSeen = now;
-      const camera = calibrationForVideo(video);
+      const camera = calibrationForFrame(frame);
       position = estimateTagPosition(tag, settings?.roverSide, camera);
       render(now);
     },

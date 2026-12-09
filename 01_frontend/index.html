@@ -109,6 +109,7 @@
               <option value="demo">2D simulation</option>
               <option value="device">Device camera</option>
               <option value="clip">Open video file…</option>
+              <option value="images">Images</option>
             </select>
           </div>
         </div>
@@ -123,7 +124,7 @@
               aria-label="Course view. Click to place a goal. Use arrow keys and Enter to place with keyboard."
             >
               <video id="video" muted autoplay playsinline></video
-              ><canvas id="overlay"></canvas>
+              ><canvas id="stillImage" role="img" hidden></canvas><canvas id="overlay"></canvas>
               <div class="hud">
                 <span id="feed">2D SIMULATION</span><span id="orientation">N ↑</span>
               </div>
@@ -133,13 +134,25 @@
               <canvas id="depthOriginal" role="img" aria-label="Camera frame with rover detections"></canvas>
               <canvas id="depthMap" role="img" aria-label="Relative depth map"></canvas>
             </div>
+            <div id="imageToolbar" class="image-toolbar" role="group" aria-label="Image source" hidden>
+              <div class="image-import">
+                <button id="openImages" type="button">Open images…</button>
+                <button id="openImageFolder" type="button">Open folder…</button>
+              </div>
+              <div class="image-navigation">
+                <button id="previousImage" type="button" aria-label="Previous image" disabled>Previous</button>
+                <span id="imagePosition" role="status"></span>
+                <button id="nextImage" type="button" aria-label="Next image" disabled>Next</button>
+              </div>
+              <span id="imageStatus" role="status" hidden></span>
+            </div>
             <div class="viewbar">
               <div class="camera-statuses">
                 <span class="tracking-status" role="status"
                   ><i data-icon="scan-line"></i
                   ><span id="trackLabel">Simulated rover</span></span
                 >
-                <span id="carDetectionStatus" class="car-detection-status" data-state="waiting" role="status" hidden>Rover tracker waiting for video</span>
+                <span id="carDetectionStatus" class="car-detection-status" data-state="waiting" role="status" hidden>Rover tracker waiting for a frame</span>
               </div>
               <span id="depthStatus" role="status" hidden></span>
               <a
@@ -213,6 +226,8 @@
           </aside>
         </div>
         <input id="file" type="file" accept="video/*" hidden />
+        <input id="imageFiles" type="file" accept="image/*" multiple hidden />
+        <input id="imageFolder" type="file" webkitdirectory multiple hidden />
       </section>
       <section id="activity">
         <div class="section-title">

@@ -9,7 +9,7 @@ import { createRoverTelemetry } from "./rover-telemetry.js";
 import { $, icon, icons } from "../../shared/dom.js";
 import { log } from "../session/activity.js";
 import { vehicles, bindFleet } from "../fleet/fleet.js";
-import { bindCamera, drawCameraOverlays, renderTrackingStatus, source } from "../camera/camera.js";
+import { bindCamera, drawCameraOverlays, renderTrackingStatus, imageViewport, source } from "../camera/camera.js";
 let rover = { ...HOME },
   target = null,
   route = [],
@@ -30,6 +30,12 @@ courseTerrain.onload = draw;
 courseTerrain.src = "/assets/course.webp";
 const canvas = $("overlay");
 const screen = $("screen");
+const imageAnnotations = new Map();
+let annotatedImage = null;
+
+function annotationViewport(width, height) {
+  return source === "images" ? imageViewport(width, height) : courseViewport(width, height, source === "demo");
+}
 function barrierBetween(start, end) {
   return {
     left: Math.min(start.x, end.x),
@@ -70,7 +76,8 @@ function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   if (!w || !h) return;
-  const viewport = courseViewport(w, h, source === "demo");
+  const viewport = annotationViewport(w, h);
+  if (!viewport) return;
   if (source === "demo") drawCourse(ctx, viewport, courseTerrain);
   else drawCameraOverlays(ctx, w, h);
   const { left, top, width, height } = viewport;
@@ -240,8 +247,8 @@ function place(p, barrier) {
 }
 function pointInView(e, constrain = false) {
   const bounds = screen.getBoundingClientRect();
-  const view = courseViewport(bounds.width, bounds.height, source === "demo");
-  if (!view.width || !view.height) return null;
+  const view = annotationViewport(bounds.width, bounds.height);
+  if (!view?.width || !view.height) return null;
   const x = (e.clientX - bounds.left - view.left) / view.width;
   const y = (e.clientY - bounds.top - view.top) / view.height;
   if (!constrain && (x < 0 || x >= 1 || y < 0 || y >= 1)) return null;
@@ -302,6 +309,7 @@ screen.onpointerleave = () => {
   draw();
 };
 screen.onkeydown = (e) => {
+  if (source === "images" && !imageViewport(1, 1)) return;
   if (e.key === "Escape" && (obstacleDrag || keyboardAnchor)) {
     e.preventDefault();
     cancelObstacleDrag();
@@ -402,7 +410,24 @@ bindFleet(() => {
   route = plan();
   stop("Paused");
 }, update);
-bindCamera(() => { clearCourse(); selectTool("goal"); }, draw);
+bindCamera(() => {
+  imageAnnotations.clear();
+  annotatedImage = null;
+  clearCourse();
+  selectTool("goal");
+}, draw, (file, replacing) => {
+  if (replacing) imageAnnotations.clear();
+  else if (annotatedImage) imageAnnotations.set(annotatedImage, { target, barriers });
+  annotatedImage = file;
+  const saved = imageAnnotations.get(file);
+  cancelObstacleDrag();
+  hoverPoint = keyboardAnchor = keyboardPoint = null;
+  target = saved?.target ?? null;
+  barriers = saved?.barriers ?? [];
+  status = target || barriers.length ? "Annotated" : "Standby";
+  if (tool === "remove" && !barriers.length) selectTool("goal");
+  update();
+});
 new ResizeObserver(draw).observe(screen);
 update();
 log("Simulation ready · both vehicle links connected");
