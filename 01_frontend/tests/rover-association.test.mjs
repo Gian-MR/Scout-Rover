@@ -19,6 +19,17 @@ test("only an explicit selection locks a rover, even when another car scores hig
   assert.equal(association.observation.box, other);
 });
 
+test("releasing a lock keeps the detections selectable and cancels automatic recovery", () => {
+  const association = createRoverAssociation();
+  association.update([other, rover], 100);
+  association.select(1);
+  association.deselect();
+  assert.deepEqual(association.observation, { state: "searching", box: null, candidates: [other, rover] });
+  assert.equal(association.update([nearby], 350).state, "searching");
+  assert.equal(association.select(0), true);
+  assert.equal(association.observation.box, nearby);
+});
+
 test("a nearby return after leaving the frame recovers the lock", () => {
   const association = createRoverAssociation();
   const edge = { ...rover, x: 0.85, width: 0.15 };

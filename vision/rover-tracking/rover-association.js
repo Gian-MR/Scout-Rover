@@ -71,6 +71,11 @@ export function createRoverAssociation(maxObservationAgeMs = 750) {
       lock(box, boxes, lastSampleAt);
       return true;
     },
+    deselect() {
+      if (!observation.box) return;
+      lastMatch = null;
+      show("searching", [...observation.candidates, observation.box]);
+    },
     expire(now) {
       oldestFrameAt = Math.max(oldestFrameAt, now - maxObservationAgeMs);
       const stale = lastSampleAt <= oldestFrameAt;

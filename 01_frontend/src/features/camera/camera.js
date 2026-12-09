@@ -85,7 +85,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
       waiting: "Rover tracker waiting for a frame",
       loading: "Loading rover detector",
       searching: observation.candidates.length ? "Car detected · click your rover to lock" : searching,
-      confirmed: "Rover locked",
+      confirmed: "Rover locked · click again to release",
       recovering: "Looking for rover near its last position",
       lost: "Rover lost · click your rover to re-lock",
       unavailable: selectedModel === "locate"

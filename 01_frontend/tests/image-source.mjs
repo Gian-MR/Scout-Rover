@@ -109,6 +109,12 @@ try {
   await carStatus.filter({ hasText: "Rover locked" }).waitFor();
   assert.equal(await skeletonPixels(), initialSkeletonPixels, "Locking the car preserves its wheel skeleton");
   assert.equal(await page.locator("#coords").textContent(), "—", "Selecting a detection does not place a goal");
+  await screen.click({ position: { x: bounds.width / 2, y: bounds.height / 2 } });
+  await carStatus.filter({ hasText: "Car detected · click your rover to lock" }).waitFor();
+  assert.ok(await skeletonPixels() > 0, "Releasing the lock preserves the wheel skeleton");
+  assert.equal(await page.locator("#coords").textContent(), "—", "Releasing the lock does not place a goal");
+  await screen.click({ position: { x: bounds.width / 2, y: bounds.height / 2 } });
+  await carStatus.filter({ hasText: "Rover locked" }).waitFor();
   await tagToggle.uncheck();
   assert.equal(await tagStatus.textContent(), "Off");
   await page.waitForTimeout(2200);

@@ -85,10 +85,15 @@ export function createCarTracking(onChange, {
     select(point, now, still) {
       if (!still) expire(now);
       const observation = overlay?.observation ?? association.observation;
+      if (observation.box && containsPoint(observation.box, point)) {
+        association.deselect();
+        smoother?.reset();
+        updateOverlay(association.observation);
+        return true;
+      }
       const hits = observation.candidates
         .map((box, index) => containsPoint(box, point) ? index : -1)
         .filter((index) => index >= 0);
-      if (observation.box && containsPoint(observation.box, point)) return true;
       if (hits.length === 0) return false;
       if (hits.length === 1 && association.select(hits[0])) {
         const selected = association.observation.box;
