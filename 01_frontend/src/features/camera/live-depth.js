@@ -16,7 +16,7 @@ const palette = Array.from({ length: 256 }, (_, index) => {
   return inferno[low].map((color, channel) => color + (inferno[high][channel] - color) * (position - low));
 });
 
-export function bindLiveDepth(getFrame, captureRoverOverlay) {
+export function bindLiveDepth(getFrame, captureRoverOverlay, selectRover) {
   const toggle = $("liveDepth");
   const comparison = $("depthComparison");
   const status = $("depthStatus");
@@ -34,7 +34,8 @@ export function bindLiveDepth(getFrame, captureRoverOverlay) {
   const heatmapContext = heatmap.getContext("2d");
   let active = null;
   let animation = null;
-  let renderedImage = null;
+  let renderedFrame = null;
+  let renderedMaskFrame = null;
 
   function setStatus(message) {
     if (status.textContent !== message) status.textContent = message;
@@ -46,7 +47,7 @@ export function bindLiveDepth(getFrame, captureRoverOverlay) {
     delete comparison.dataset.frame;
     delete comparison.dataset.backend;
     original.width = map.width = 1;
-    renderedImage = null;
+    renderedFrame = renderedMaskFrame = null;
   }
 
   function stop() {
@@ -144,7 +145,7 @@ export function bindLiveDepth(getFrame, captureRoverOverlay) {
   function drawOriginal(frame, drawOverlay) {
     const context = original.getContext("2d");
     if (frame.still) context.clearRect(0, 0, original.width, original.height);
-    context.drawImage(frame.still ? frame.drawable : sample, 0, 0);
+    context.drawImage(frame.still || frame.maskSnapshot ? frame.drawable : sample, 0, 0);
     drawOverlay?.(context, original.width, original.height);
   }
 
@@ -170,9 +171,11 @@ export function bindLiveDepth(getFrame, captureRoverOverlay) {
       if (canvas.width !== sample.width) canvas.width = sample.width;
       if (canvas.height !== sample.height) canvas.height = sample.height;
     }
-    drawOriginal(frame, frame.still ? captureRoverOverlay(frame) : current.sampleOverlay);
+    const overlay = frame.still ? captureRoverOverlay(frame) : current.sampleOverlay;
+    drawOriginal(frame, overlay);
+    renderedMaskFrame = frame.maskSnapshot ? { frame, overlay } : null;
     map.getContext("2d").drawImage(heatmap, 0, 0, map.width, map.height);
-    renderedImage = frame.still ? frame : null;
+    renderedFrame = frame;
     comparison.dataset.frame = frame.key;
     comparison.dataset.backend = backend;
     comparison.hidden = false;
@@ -208,6 +211,12 @@ export function bindLiveDepth(getFrame, captureRoverOverlay) {
     worker.postMessage({});
   }
 
+  original.onclick = (event) => {
+    if (renderedFrame && (!renderedFrame.still || getFrame()?.key === renderedFrame.key)) {
+      selectRover(event, original, renderedFrame);
+    }
+  };
+
   let images = false;
   toggle.onclick = () => {
     if (active) {
@@ -240,7 +249,6 @@ export function bindLiveDepth(getFrame, captureRoverOverlay) {
     changeSource(source) {
       stop();
       images = source === "images";
-      toggle.hidden = source === "demo";
       status.hidden = true;
     },
     changeImage() {
@@ -249,9 +257,12 @@ export function bindLiveDepth(getFrame, captureRoverOverlay) {
       setStatus("Preparing image depth…");
       nextFrame(active);
     },
+    refreshMaskOverlay() {
+      if (renderedMaskFrame) drawOriginal(renderedMaskFrame.frame, renderedMaskFrame.overlay);
+    },
     refreshImageOverlay() {
-      if (renderedImage && getFrame()?.key === renderedImage.key) {
-        drawOriginal(renderedImage, captureRoverOverlay(renderedImage));
+      if (renderedFrame?.still && getFrame()?.key === renderedFrame.key) {
+        drawOriginal(renderedFrame, captureRoverOverlay(renderedFrame));
       }
     },
   };

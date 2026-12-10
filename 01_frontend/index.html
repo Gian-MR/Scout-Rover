@@ -46,7 +46,6 @@
               <h2 id="tagTelemetryHeading">AprilTag telemetry</h2>
               <span class="tag-status" data-tag-field="status" role="status">Off</span>
             </div>
-            <label class="tag-toggle"><input id="enableAprilTag" type="checkbox" /> Enable AprilTag telemetry</label>
             <div class="tag-readouts">
               <div>
                 <h3>Tracking</h3>
@@ -132,7 +131,7 @@
               <div class="scale" id="frameLabel">20 × 12 M / OVERHEAD</div>
             </div>
             <div id="depthComparison" class="depth-comparison" hidden>
-              <canvas id="depthOriginal" role="img" aria-label="Camera frame with rover detections"></canvas>
+              <canvas id="depthOriginal" role="img" aria-label="Camera frame. Click a detected car to lock or release it."></canvas>
               <canvas id="depthMap" role="img" aria-label="Relative depth map"></canvas>
             </div>
             <div id="imageToolbar" class="image-toolbar" role="group" aria-label="Image source" hidden>
@@ -156,6 +155,7 @@
                 <span id="carDetectionStatus" class="car-detection-status" data-state="waiting" role="status" hidden>Rover tracker waiting for a frame</span>
               </div>
               <span id="depthStatus" role="status" hidden></span>
+              <span id="maskStatus" role="status" hidden></span>
               <a
                 id="markerLink"
                 hidden
@@ -188,11 +188,14 @@
                 Remove barrier
               </button>
             </div>
-            <div id="roverModels" class="rover-models" role="group" aria-label="Rover detection model" hidden>
-              <button type="button" data-model="yolo" aria-pressed="true">YOLO MAE</button>
-              <button type="button" data-model="locate" aria-pressed="false">LocateAnything</button>
-            </div>
-            <button id="liveDepth" type="button" aria-pressed="false" hidden>Live depth</button>
+            <fieldset id="visionControls" class="vision-controls" hidden>
+              <legend>Vision</legend>
+              <button id="enableYolo" type="button" aria-pressed="true">YOLO MAE</button>
+              <button id="enableSkeleton" type="button" aria-pressed="true">Rover skeleton</button>
+              <button id="enableMask" type="button" aria-pressed="false">Rover mask</button>
+              <button id="liveDepth" type="button" aria-pressed="false">Live depth</button>
+              <button id="enableAprilTag" type="button" aria-pressed="false">AprilTag</button>
+            </fieldset>
             <dl>
               <div>
                 <dt>Mission</dt>

@@ -8,15 +8,17 @@ const maxFrameAge = 1000;
 const maxSampleWidth = 640;
 
 export function createCarTracking(onChange, {
-  loadDetector, maxObservationAge, maxSampleHeight = Infinity, smoothOverlay = false,
+  loadDetector, mask,
 }) {
-  const association = createRoverAssociation(maxObservationAge);
+  const association = createRoverAssociation();
   const frame = document.createElement("canvas");
   const context = frame.getContext("2d");
   const estimateWheels = createWheelEstimator();
-  const smoother = smoothOverlay ? createRoverOverlaySmoother() : null;
+  const smoother = createRoverOverlaySmoother();
   let overlay = null;
   let wheelOverlay = null;
+  let skeletonEnabled = true;
+  let stillFrame = null;
   let detector = null;
   let loadingDetector = null;
   let generation = 0;
@@ -41,8 +43,7 @@ export function createCarTracking(onChange, {
     lastSampleAt = -Infinity;
     lastSampleKey = null;
     association.reset();
-    wheelOverlay = null;
-    overlay = null;
+    stillFrame = wheelOverlay = overlay = null;
     smoother?.reset();
     show("waiting");
   }
@@ -62,6 +63,11 @@ export function createCarTracking(onChange, {
     show(observation.state, observation);
   }
 
+  function bestCandidate(candidates) {
+    return candidates.reduce((best, candidate) =>
+      !best || (candidate.confidence ?? 0) > (best.confidence ?? 0) ? candidate : best, null);
+  }
+
   function prepareDetector() {
     loadingDetector ??= loadDetector().then((loaded) => {
       detector = loaded;
@@ -74,6 +80,18 @@ export function createCarTracking(onChange, {
   return {
     reset,
     expire,
+    setSkeleton(enabled) {
+      skeletonEnabled = enabled;
+      const observation = association.observation;
+      const box = observation.box ?? bestCandidate(observation.candidates);
+      wheelOverlay = enabled && stillFrame && box ? { box, points: estimateWheels(frame, box) } : null;
+      smoother.reset();
+      updateOverlay(observation);
+    },
+    sampleStillMask() {
+      const { box } = association.observation;
+      if (stillFrame && box) mask.sample(stillFrame, box, performance.now());
+    },
     preload() {
       // The first sample can retry and report a failure if preloading fails.
       if (!detector) void prepareDetector().catch(() => {});
@@ -97,12 +115,13 @@ export function createCarTracking(onChange, {
       if (hits.length === 0) return false;
       if (hits.length === 1 && association.select(hits[0])) {
         const selected = association.observation.box;
-        if (wheelOverlay?.box !== selected) {
+        if (skeletonEnabled && wheelOverlay?.box !== selected) {
           // An in-flight video sample may already have replaced the displayed detection's pixels.
           wheelOverlay = still || !inFlight ? { box: selected, points: estimateWheels(frame, selected) } : null;
         }
         smoother?.reset();
         updateOverlay(association.observation);
+        if (stillFrame) mask.sample(stillFrame, selected, now);
       }
       return true;
     },
@@ -126,26 +145,36 @@ export function createCarTracking(onChange, {
           (!still && sampledAt - lastFrameAt > maxFrameAge) || lastSampleKey === media.key
         ) return;
 
-        const scale = Math.min(1, maxSampleWidth / media.width, maxSampleHeight / media.height);
+        const scale = Math.min(1, maxSampleWidth / media.width);
         const width = Math.max(1, Math.round(media.width * scale));
         const height = Math.max(1, Math.round(media.height * scale));
         if (frame.width !== width || frame.height !== height) {
           frame.width = width;
           frame.height = height;
         }
-        context.drawImage(media.drawable, 0, 0, width, height);
+        let maskFrame = null;
+        if (!still && association.observation.box && mask.canSample(sampledAt)) {
+          const snapshot = document.createElement("canvas");
+          const maskScale = Math.min(1, 1280 / Math.max(media.width, media.height));
+          snapshot.width = Math.max(1, Math.round(media.width * maskScale));
+          snapshot.height = Math.max(1, Math.round(media.height * maskScale));
+          snapshot.getContext("2d").drawImage(media.drawable, 0, 0, snapshot.width, snapshot.height);
+          maskFrame = { ...media, drawable: snapshot, width: snapshot.width, height: snapshot.height };
+        }
+        context.drawImage(maskFrame?.drawable ?? media.drawable, 0, 0, width, height);
         lastSampleAt = sampledAt;
         lastSampleKey = media.key;
         const boxes = await detector.detect(frame, inFlight.signal);
         if (generation !== sampledGeneration) return;
         if (!still) association.expire(performance.now());
         const observation = association.update(boxes, sampledAt);
-        const score = (box) => box.confidence ?? box.width * box.height;
-        const box = observation.box ?? observation.candidates.reduce(
-          (best, candidate) => !best || score(candidate) > score(best) ? candidate : best, null,
-        );
-        wheelOverlay = box && boxes.includes(box) ? { box, points: estimateWheels(frame, box) } : null;
+        stillFrame = still ? media : null;
+        const box = observation.box ?? bestCandidate(observation.candidates);
+        wheelOverlay = skeletonEnabled && box && boxes.includes(box) ? { box, points: estimateWheels(frame, box) } : null;
         updateOverlay(observation);
+        if (maskFrame && observation.box && boxes.includes(observation.box)) {
+          mask.sample(maskFrame, observation.box, sampledAt);
+        }
       } catch {
         if (generation === sampledGeneration) {
           detector = null;

@@ -588,16 +588,22 @@ aside {
   border-color: #628e77;
   background: #20332b;
 }
-.rover-models:not([hidden]) {
+.vision-controls:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
-  margin-top: 12px;
-  padding: 2px;
+  gap: 4px;
+  margin: 12px 0 0;
+  padding: 4px;
+  min-width: 0;
   border: 1px solid var(--line);
   border-radius: 6px;
 }
-.rover-models button {
+.vision-controls legend {
+  padding-inline: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.vision-controls button {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 40px;
@@ -607,8 +613,8 @@ aside {
   font-size: 12px;
   color: var(--muted);
 }
-.rover-models button:hover,
-.rover-models button[aria-pressed="true"] {
+.vision-controls button:hover,
+.vision-controls button[aria-pressed="true"] {
   background: #20332b;
   color: var(--mint);
 }
@@ -963,13 +969,7 @@ section{scroll-margin-top:76px}main{max-width:1650px}.heading{border-bottom:1px 
   color: var(--muted);
   font-size: 12px;
 }
-.tag-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 10px;
-  font-size: 12px;
-}
+
 .fleet,
 .tag-readouts {
   display: grid;
@@ -1303,22 +1303,16 @@ section{scroll-margin-top:76px}main{max-width:1650px}.heading{border-bottom:1px 
   background: #161a1c;
 }
 
+#depthOriginal {
+  cursor: crosshair;
+}
+
 .viewer.is-expanded .depth-comparison {
   grid-column: 2;
   min-height: 0;
   grid-template-rows: minmax(0, 1fr);
 }
 
-.viewbar:has(#depthStatus:not([hidden])) {
+.viewbar:has(#depthStatus:not([hidden]), #maskStatus:not([hidden])) {
   flex-wrap: wrap;
-}
-
-#liveDepth {
-  margin-top: 8px;
-}
-
-#liveDepth[aria-pressed="true"] {
-  color: var(--mint);
-  border-color: #628e77;
-  background: #20332b;
 }

@@ -5,7 +5,6 @@
   "scripts": {
     "test": "node 01_frontend/tests/station.mjs",
     "dev": "vite 01_frontend --host 127.0.0.1",
-    "vision:locate": "uv run --python 3.12 vision/locate-anything/locate_anything.py --serve",
     "build": "vite build 01_frontend"
   },
   "keywords": [],

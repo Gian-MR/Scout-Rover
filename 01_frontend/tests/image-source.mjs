@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 
 const folder = await mkdtemp(join(tmpdir(), "scout-rover-images-"));
 const browser = await chromium.launch({ channel: "chrome" });
@@ -56,28 +56,34 @@ try {
   const position = page.locator("#imagePosition");
   const waitForPhoto = (name) => position.filter({ hasText: name }).waitFor();
 
-  let locateRequests = 0;
-  const firstLocate = page.waitForRequest("**/api/vision/locate-anything");
-  const releaseLocate = Promise.withResolvers();
-  await page.route("**/api/vision/locate-anything", async (route) => {
-    const call = ++locateRequests;
-    if (call === 1) await releaseLocate.promise;
-    const boxes = call === 1 ? [] : [{ x: 0.2, y: 0.2, width: 0.6, height: 0.6, confidence: 0.9 }];
-    await route.fulfill({ json: { boxes } });
+  const detectionRows = (boxes = []) => {
+    const result = new Float32Array(300 * 6);
+    result.set(boxes);
+    return Buffer.from(result.buffer);
+  };
+  const car = [128, 224, 512, 416, 0.9, 0];
+  let yoloRequests = 0;
+  const firstYolo = page.waitForRequest("**/api/vision/yolo");
+  const releaseYolo = Promise.withResolvers();
+  await page.route("**/api/vision/yolo", async (route) => {
+    const call = ++yoloRequests;
+    if (call === 1) await releaseYolo.promise;
+    await route.fulfill({ body: detectionRows(call === 1 ? [] : car) });
   });
 
   await source.selectOption("images", { timeout: 3000 });
-  const locate = page.getByRole("button", { name: "LocateAnything" });
-  await locate.click();
+  const yolo = page.getByRole("button", { name: "YOLO MAE" });
+  const skeleton = page.getByRole("button", { name: "Rover skeleton" });
+  const mask = page.getByRole("button", { name: "Rover mask" });
   await files.setInputFiles([second, first]);
   await waitForPhoto("photo2.png · 1 of 2");
   assert.equal(await previous.isDisabled(), true);
-  await firstLocate;
-  const tagToggle = page.getByRole("checkbox", { name: "Enable AprilTag telemetry" });
+  await firstYolo;
+  const tagToggle = page.getByRole("button", { name: "AprilTag", exact: true });
   const tagStatus = page.locator('[data-tag-field="status"]');
-  assert.equal(await tagToggle.isChecked(), false);
+  assert.equal(await tagToggle.getAttribute("aria-pressed"), "false");
   assert.equal(await tagStatus.textContent(), "Off");
-  await tagToggle.check();
+  await tagToggle.click();
   await tagStatus.filter({ hasText: "Tag 0 visible" }).waitFor();
   assert.equal(await page.locator("#trackLabel").textContent(), "No rover lock");
 
@@ -89,7 +95,7 @@ try {
   const goal = await page.locator("#coords").textContent();
   assert.notEqual(goal, "—");
   await next.click();
-  releaseLocate.resolve();
+  releaseYolo.resolve();
   await waitForPhoto("photo10.png · 2 of 2");
   assert.equal(await next.isDisabled(), true);
   assert.equal(await page.locator("#coords").textContent(), "—");
@@ -115,15 +121,19 @@ try {
   assert.equal(await page.locator("#coords").textContent(), "—", "Releasing the lock does not place a goal");
   await screen.click({ position: { x: bounds.width / 2, y: bounds.height / 2 } });
   await carStatus.filter({ hasText: "Rover locked" }).waitFor();
-  await tagToggle.uncheck();
+  await tagToggle.click();
   assert.equal(await tagStatus.textContent(), "Off");
   await page.waitForTimeout(2200);
-  assert.equal(locateRequests, 2, "The detector runs once per displayed photo");
+  assert.equal(yoloRequests, 2, "The detector runs once per displayed photo");
   assert.match(await carStatus.textContent(), /Rover locked/);
   await previous.click();
   await waitForPhoto("photo2.png · 1 of 2");
   assert.equal(await page.locator("#coords").textContent(), goal);
-  await page.getByRole("button", { name: "YOLO MAE" }).click();
+  await yolo.click();
+  assert.equal(await skeleton.getAttribute("aria-pressed"), "false");
+  assert.equal(await mask.getAttribute("aria-pressed"), "false");
+  await skeleton.click();
+  assert.equal(await yolo.getAttribute("aria-pressed"), "true");
   await page.locator("#carDetectionStatus").filter({ hasText: /Core ML|browser CPU/i }).waitFor();
   assert.equal(await page.locator("#trackLabel").textContent(), "No rover lock");
 
@@ -172,22 +182,77 @@ try {
   await files.setInputFiles(first);
   await waitForPhoto("photo2.png · 1 of 1");
   assert.equal(await next.isDisabled(), true);
-  await page.unroute("**/api/vision/locate-anything");
-  const closingRequest = page.waitForRequest("**/api/vision/locate-anything");
-  const releaseClosingRequest = Promise.withResolvers();
-  await page.route("**/api/vision/locate-anything", async (route) => {
-    await releaseClosingRequest.promise;
-    await route.fulfill({ json: { boxes: [{ x: 0.2, y: 0.2, width: 0.6, height: 0.6 }] } });
+  const maskPixels = (selector) => page.locator(selector).evaluate((canvas) => {
+    const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    return pixels.some((pixel, i) => i % 4 === 0 && pixel === 255 && pixels[i + 1] === 205 &&
+      pixels[i + 2] === 107 && pixels[i + 3] > 0);
   });
-  await locate.click();
+  const maskBody = Buffer.from(new Float32Array(16).fill(1).buffer);
+  const releaseMask = Promise.withResolvers();
+  let maskRequests = 0;
+  await page.route("**/api/vision/mask", async (route) => {
+    assert.equal(route.request().headers()["x-rover-box"].split(",").length, 4);
+    if (++maskRequests === 1) await releaseMask.promise;
+    await route.fulfill({ headers: { "X-Mask-Width": "4", "X-Mask-Height": "4" }, body: maskBody });
+  });
+  await files.setInputFiles([first, second]);
+  await waitForPhoto("photo2.png · 1 of 2");
+  await next.click();
+  await waitForPhoto("photo10.png · 2 of 2");
+  await carStatus.filter({ hasText: "Car detected" }).waitFor();
+  await mask.click();
+  await tagToggle.click();
+  const firstMask = page.waitForRequest("**/api/vision/mask");
+  await screen.click({ position: { x: bounds.width / 2, y: bounds.height / 2 } });
+  await firstMask;
+  await screen.click({ position: { x: bounds.width / 2, y: bounds.height / 2 } });
+  releaseMask.resolve();
+  assert.equal(await maskPixels("#overlay"), false, "Unlocking clears a pending mask");
+  const maskResponse = page.waitForResponse("**/api/vision/mask");
+  await screen.click({ position: { x: bounds.width / 2, y: bounds.height / 2 } });
+  await maskResponse;
+  await page.locator("#maskStatus").filter({ hasText: "Core ML", hasNotText: "starting" }).waitFor();
+  await expect.poll(() => maskPixels("#overlay")).toBe(true);
+  await depth.click();
+  await comparison.waitFor();
+  assert.equal(await maskPixels("#depthOriginal"), true);
+  for (const button of [yolo, skeleton, mask, depth, tagToggle]) {
+    assert.equal(await button.getAttribute("aria-pressed"), "true");
+  }
+  await page.locator("#depthOriginal").click();
+  await carStatus.filter({ hasText: "Car detected · click your rover to lock" }).waitFor();
+  assert.equal(await maskPixels("#depthOriginal"), false, "The depth view can release the lock");
+  const depthMask = page.waitForResponse("**/api/vision/mask");
+  await page.locator("#depthOriginal").click();
+  await depthMask;
+  await page.locator("#maskStatus").filter({ hasText: "Core ML" }).waitFor();
+  await expect.poll(() => maskPixels("#depthOriginal"), { message: "The depth view can lock a rover" }).toBe(true);
+  await yolo.click();
+  assert.equal(await mask.getAttribute("aria-pressed"), "false");
+  assert.equal(await skeleton.getAttribute("aria-pressed"), "false");
+  assert.equal(await depth.getAttribute("aria-pressed"), "true");
+  assert.equal(await tagToggle.getAttribute("aria-pressed"), "true");
+  assert.equal(await maskPixels("#depthOriginal"), false);
+
+  await page.unroute("**/api/vision/yolo");
+  const closingRequest = page.waitForRequest("**/api/vision/yolo");
+  const releaseClosingRequest = Promise.withResolvers();
+  await page.route("**/api/vision/yolo", async (route) => {
+    await releaseClosingRequest.promise;
+    await route.fulfill({ body: detectionRows(car) });
+  });
+  await mask.click();
+  assert.equal(await yolo.getAttribute("aria-pressed"), "true");
+  assert.equal(await skeleton.getAttribute("aria-pressed"), "false");
   await closingRequest;
   await source.selectOption("demo");
   releaseClosingRequest.resolve();
   assert.equal(await page.locator("#imageToolbar").isHidden(), true);
   assert.equal(await page.locator("#stillImage").isHidden(), true);
   assert.equal(await page.locator("#carDetectionStatus").isHidden(), true);
+  assert.equal(await page.locator("#maskStatus").isHidden(), true);
   assert.deepEqual(errors, []);
-  console.log("Image import, navigation, annotations, AprilTag, YOLO, LocateAnything integration, depth, fullscreen and cleanup validated");
+  console.log("Image import, navigation, annotations, AprilTag, YOLO, Core ML masks, independent controls, depth, fullscreen and cleanup validated");
 } finally {
   await browser.close();
   await rm(folder, { recursive: true, force: true });
