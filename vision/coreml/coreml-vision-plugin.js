@@ -50,6 +50,14 @@ async function cachedModel(name, url, files) {
   }
 }
 
+function normalizedCoordinates(header, count) {
+  const parts = String(header ?? "").split(",");
+  const coordinates = parts.map(Number);
+  if (parts.length !== count || parts.some((part) => !part.trim()) ||
+      coordinates.some((n) => !Number.isFinite(n) || n < 0 || n > 1)) return null;
+  return coordinates;
+}
+
 export function coreMLVision() {
   function mount(server, task, getModel) {
     let native, busy = false, closed = false;
@@ -99,15 +107,14 @@ export function coreMLVision() {
       }
       let prompt = "";
       if (task === "mask") {
-        const parts = String(request.headers["x-rover-box"] ?? "").split(",");
-        const box = parts.map(Number);
-        if (parts.length !== 4 || parts.some((part) => !part.trim()) ||
-            box.some((n) => !Number.isFinite(n) || n < 0 || n > 1) ||
-            box[0] >= box[2] || box[1] >= box[3]) {
+        const box = normalizedCoordinates(request.headers["x-rover-box"], 4);
+        const wheels = request.headers["x-rover-wheels"] === undefined
+          ? [] : normalizedCoordinates(request.headers["x-rover-wheels"], 8);
+        if (!box || !wheels || box[0] >= box[2] || box[1] >= box[3]) {
           response.writeHead(400).end();
           return;
         }
-        prompt = box.join(",") + " ";
+        prompt = [...box, ...wheels].join(",") + " ";
       }
       if (busy) {
         response.writeHead(429).end();

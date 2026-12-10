@@ -68,6 +68,12 @@ export function createCarTracking(onChange, {
       !best || (candidate.confidence ?? 0) > (best.confidence ?? 0) ? candidate : best, null);
   }
 
+  function sampleMask(media, box, now) {
+    if (!mask.canSample(now)) return;
+    const wheels = wheelOverlay?.box === box ? wheelOverlay.points : estimateWheels(frame, box);
+    void mask.sample(media, box, now, wheels);
+  }
+
   function prepareDetector() {
     loadingDetector ??= loadDetector().then((loaded) => {
       detector = loaded;
@@ -90,7 +96,7 @@ export function createCarTracking(onChange, {
     },
     sampleStillMask() {
       const { box } = association.observation;
-      if (stillFrame && box) mask.sample(stillFrame, box, performance.now());
+      if (stillFrame && box) sampleMask(stillFrame, box, performance.now());
     },
     preload() {
       // The first sample can retry and report a failure if preloading fails.
@@ -121,7 +127,7 @@ export function createCarTracking(onChange, {
         }
         smoother?.reset();
         updateOverlay(association.observation);
-        if (stillFrame) mask.sample(stillFrame, selected, now);
+        if (stillFrame) sampleMask(stillFrame, selected, now);
       }
       return true;
     },
@@ -173,7 +179,7 @@ export function createCarTracking(onChange, {
         wheelOverlay = skeletonEnabled && box && boxes.includes(box) ? { box, points: estimateWheels(frame, box) } : null;
         updateOverlay(observation);
         if (maskFrame && observation.box && boxes.includes(observation.box)) {
-          mask.sample(maskFrame, observation.box, sampledAt);
+          sampleMask(maskFrame, observation.box, sampledAt);
         }
       } catch {
         if (generation === sampledGeneration) {

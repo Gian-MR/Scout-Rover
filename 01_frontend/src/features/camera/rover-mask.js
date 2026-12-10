@@ -81,7 +81,7 @@ export function createRoverMask(status, getSource, onChange) {
     get depthFrame() {
       return snapshot && performance.now() - lastSampleAt <= maxAge ? snapshot : null;
     },
-    async sample(frame, box, now) {
+    async sample(frame, box, now, wheels) {
       if (!canSample(now)) return;
       lastSampleAt = now;
       const job = { abort: new AbortController() };
@@ -91,13 +91,18 @@ export function createRoverMask(status, getSource, onChange) {
       report(ready ? "Rover mask · Core ML" : "Rover mask · starting Core ML");
       try {
         const crop = cropFrame(frame, box);
+        const headers = { "X-Rover-Box": crop.prompt };
+        if (wheels?.length) {
+          const points = wheels.flatMap(({ x, y }) => [(x - crop.x) / crop.width, (y - crop.y) / crop.height]);
+          headers["X-Rover-Wheels"] = points.map((value) => Math.min(1, Math.max(0, value))).join(",");
+        }
         const body = await new Promise((resolve) => crop.input.toBlob(resolve, "image/jpeg", 0.92));
         if (pending !== job) return;
         if (!body) throw new Error("Rover crop could not be encoded");
         const signal = AbortSignal.any([job.abort.signal, AbortSignal.timeout(ready ? 12000 : 240000)]);
         let response;
         for (let attempt = 0; attempt < 10; attempt++) {
-          response = await fetch("/api/vision/mask", { method: "POST", headers: { "X-Rover-Box": crop.prompt }, body, signal });
+          response = await fetch("/api/vision/mask", { method: "POST", headers, body, signal });
           if (response.status !== 429 || !frame.still) break;
           await new Promise((resolve) => setTimeout(resolve, 250));
           if (signal.aborted) return;

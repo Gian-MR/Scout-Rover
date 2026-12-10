@@ -191,7 +191,14 @@ try {
   const releaseMask = Promise.withResolvers();
   let maskRequests = 0;
   await page.route("**/api/vision/mask", async (route) => {
-    assert.equal(route.request().headers()["x-rover-box"].split(",").length, 4);
+    const headers = route.request().headers();
+    const [left, top, right, bottom] = headers["x-rover-box"].split(",").map(Number);
+    const points = (headers["x-rover-wheels"] ?? "").split(",").map(Number);
+    assert.equal(points.length, 8, "The mask request includes four wheel hints");
+    for (let i = 0; i < points.length; i += 2) {
+      assert.ok(points[i] > left && points[i] < right && points[i + 1] > top && points[i + 1] < bottom,
+        "Wheel hints are expressed in crop coordinates");
+    }
     if (++maskRequests === 1) await releaseMask.promise;
     await route.fulfill({ headers: { "X-Mask-Width": "4", "X-Mask-Height": "4" }, body: maskBody });
   });
@@ -222,11 +229,14 @@ try {
   await page.locator("#depthOriginal").click();
   await carStatus.filter({ hasText: "Car detected · click your rover to lock" }).waitFor();
   assert.equal(await maskPixels("#depthOriginal"), false, "The depth view can release the lock");
+  await skeleton.click();
+  assert.equal(await skeleton.getAttribute("aria-pressed"), "false");
   const depthMask = page.waitForResponse("**/api/vision/mask");
   await page.locator("#depthOriginal").click();
   await depthMask;
   await page.locator("#maskStatus").filter({ hasText: "Core ML" }).waitFor();
   await expect.poll(() => maskPixels("#depthOriginal"), { message: "The depth view can lock a rover" }).toBe(true);
+  await skeleton.click();
   await yolo.click();
   assert.equal(await mask.getAttribute("aria-pressed"), "false");
   assert.equal(await skeleton.getAttribute("aria-pressed"), "false");

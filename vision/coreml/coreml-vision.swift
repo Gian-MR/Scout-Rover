@@ -115,9 +115,14 @@ struct VisionRunner {
                 }
                 let result = try autoreleasepool {
                     if let sam {
-                        let box = parts[0].split(separator: ",").compactMap { Float($0) }
-                        guard parts.count == 2, box.count == 4 else { throw VisionError.invalidImage }
-                        return try sam.predict(imageData: image, box: box)
+                        let prompt = parts[0].split(separator: ",").compactMap { Float($0) }
+                        guard parts.count == 2, prompt.count == 4 || prompt.count == 12,
+                              prompt.allSatisfy({ (0...1).contains($0) }),
+                              prompt[0] < prompt[2], prompt[1] < prompt[3] else { throw VisionError.invalidImage }
+                        let wheels = stride(from: 4, to: prompt.count, by: 2).map {
+                            SIMD2(prompt[$0], prompt[$0 + 1])
+                        }
+                        return try sam.predict(imageData: image, box: Array(prompt.prefix(4)), wheels: wheels)
                     }
                     guard let model else { throw VisionError.unsupportedModel }
                     return try model.predict(imageData: image)
