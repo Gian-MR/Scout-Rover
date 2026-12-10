@@ -94,17 +94,39 @@ struct VisionModel {
     }
 }
 
-let model = try VisionModel(
-    url: URL(fileURLWithPath: CommandLine.arguments[1]), task: CommandLine.arguments[2]
-)
-let stdout = FileHandle.standardOutput
-while let line = readLine() {
-    do {
-        guard let imageData = Data(base64Encoded: line) else { throw VisionError.invalidImage }
-        let result = try autoreleasepool { try model.predict(imageData: imageData) }
-        try stdout.write(contentsOf: Data("\(result.width) \(result.height) \(result.pixels.base64EncodedString())\n".utf8))
-    } catch {
-        try stdout.write(contentsOf: Data("error\n".utf8))
-        FileHandle.standardError.write(Data("\(error)\n".utf8))
+@main
+struct VisionRunner {
+    static func main() throws {
+        let arguments = CommandLine.arguments
+        let task = arguments[1]
+        let modelURL = URL(fileURLWithPath: arguments[2])
+        let sam = task == "mask" ? try MobileSAM(
+            encoderURL: modelURL,
+            decoderURL: URL(fileURLWithPath: arguments[3]),
+            weightsURL: URL(fileURLWithPath: arguments[4])
+        ) : nil
+        let model = sam == nil ? try VisionModel(url: modelURL, task: task) : nil
+        let stdout = FileHandle.standardOutput
+        while let line = readLine() {
+            do {
+                let parts = line.split(separator: " ", maxSplits: 1)
+                guard let encoded = parts.last, let image = Data(base64Encoded: String(encoded)) else {
+                    throw VisionError.invalidImage
+                }
+                let result = try autoreleasepool {
+                    if let sam {
+                        let box = parts[0].split(separator: ",").compactMap { Float($0) }
+                        guard parts.count == 2, box.count == 4 else { throw VisionError.invalidImage }
+                        return try sam.predict(imageData: image, box: box)
+                    }
+                    guard let model else { throw VisionError.unsupportedModel }
+                    return try model.predict(imageData: image)
+                }
+                try stdout.write(contentsOf: Data("\(result.width) \(result.height) \(result.pixels.base64EncodedString())\n".utf8))
+            } catch {
+                try stdout.write(contentsOf: Data("error\n".utf8))
+                FileHandle.standardError.write(Data("\(error)\n".utf8))
+            }
+        }
     }
 }
