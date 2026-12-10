@@ -1,7 +1,7 @@
 import { followsBox } from "../../../../vision/rover-tracking/rover-association.js";
 import { frameFit } from "./video-frame.js";
 
-const interval = 250;
+const interval = 0;
 const maxAge = 800;
 const maxMaskEdge = 256;
 
