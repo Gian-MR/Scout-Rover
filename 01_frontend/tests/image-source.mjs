@@ -236,6 +236,28 @@ try {
   await depthMask;
   await page.locator("#maskStatus").filter({ hasText: "Core ML" }).waitFor();
   await expect.poll(() => maskPixels("#depthOriginal"), { message: "The depth view can lock a rover" }).toBe(true);
+
+  const maskModel = page.getByLabel("Mask model");
+  const maskStatus = page.locator("#maskStatus");
+  const releaseEdgeMask = Promise.withResolvers();
+  const edgeRequest = page.waitForRequest("**/api/vision/mask-edgesam");
+  await page.route("**/api/vision/mask-edgesam", async (route) => {
+    await releaseEdgeMask.promise;
+    await route.fulfill({ headers: { "X-Mask-Width": "4", "X-Mask-Height": "4" }, body: Buffer.alloc(64) });
+  });
+  await expect(maskModel).toHaveValue("mobilesam");
+  await maskModel.selectOption("edgesam");
+  await edgeRequest;
+  await expect(maskStatus).toHaveText("EdgeSAM-3x · starting Core ML");
+  assert.equal(await maskPixels("#depthOriginal"), false, "Switching models clears the previous outline");
+  const switchedBack = page.waitForResponse("**/api/vision/mask");
+  await maskModel.selectOption("mobilesam");
+  await switchedBack;
+  releaseEdgeMask.resolve();
+  await expect(maskStatus).toHaveText("MobileSAM · Core ML");
+  await expect.poll(() => maskPixels("#depthOriginal")).toBe(true);
+  await expect(carStatus).toContainText("Rover locked");
+
   await skeleton.click();
   await yolo.click();
   assert.equal(await mask.getAttribute("aria-pressed"), "false");

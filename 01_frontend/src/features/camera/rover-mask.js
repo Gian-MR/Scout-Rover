@@ -4,6 +4,10 @@ import { frameFit } from "./video-frame.js";
 const interval = 0;
 const maxAge = 800;
 const maxMaskEdge = 256;
+const models = {
+  mobilesam: { name: "MobileSAM", endpoint: "/api/vision/mask" },
+  edgesam: { name: "EdgeSAM-3x", endpoint: "/api/vision/mask-edgesam" },
+};
 
 function cropFrame(frame, box) {
   const width = box.width * frame.width;
@@ -50,11 +54,13 @@ export function createRoverMask(status, getSource, onChange) {
   let snapshot = null;
   let lastSampleAt = -Infinity;
   let unavailable = false;
-  let ready = false;
+  let model = "mobilesam";
+  const readyModels = new Set();
 
   function report(message) {
     status.hidden = !enabled || getSource() === "demo";
-    if (status.textContent !== message) status.textContent = message;
+    const description = `${models[model].name} · ${message}`;
+    if (status.textContent !== description) status.textContent = description;
   }
 
   function clear() {
@@ -62,7 +68,7 @@ export function createRoverMask(status, getSource, onChange) {
     pending?.abort.abort();
     pending = result = snapshot = null;
     lastSampleAt = -Infinity;
-    report(unavailable ? "Rover mask unavailable · toggle to retry" : "Rover mask · lock onto a car");
+    report(unavailable ? "rover mask unavailable · toggle to retry" : "lock onto a car");
     if (hadFrame) onChange();
   }
 
@@ -73,6 +79,12 @@ export function createRoverMask(status, getSource, onChange) {
   return {
     canSample,
     clear,
+    setModel(value) {
+      if (model === value) return;
+      model = value;
+      unavailable = false;
+      clear();
+    },
     setEnabled(value) {
       enabled = value;
       unavailable = false;
@@ -83,12 +95,14 @@ export function createRoverMask(status, getSource, onChange) {
     },
     async sample(frame, box, now, wheels) {
       if (!canSample(now)) return;
+      const selected = model;
+      const ready = readyModels.has(selected);
       lastSampleAt = now;
       const job = { abort: new AbortController() };
       pending = job;
       if (result?.frame.key !== frame.key && frame.still) result = null;
       if (!frame.still) snapshot = { ...frame, maskSnapshot: true };
-      report(ready ? "Rover mask · Core ML" : "Rover mask · starting Core ML");
+      report(ready ? "Core ML" : "starting Core ML");
       try {
         const crop = cropFrame(frame, box);
         const headers = { "X-Rover-Box": crop.prompt };
@@ -102,7 +116,8 @@ export function createRoverMask(status, getSource, onChange) {
         const signal = AbortSignal.any([job.abort.signal, AbortSignal.timeout(ready ? 12000 : 240000)]);
         let response;
         for (let attempt = 0; attempt < 10; attempt++) {
-          response = await fetch("/api/vision/mask", { method: "POST", headers, body, signal });
+          response = await fetch(models[selected].endpoint, { method: "POST", headers, body, signal });
+          if (pending !== job) return;
           if (response.status !== 429 || !frame.still) break;
           await new Promise((resolve) => setTimeout(resolve, 250));
           if (signal.aborted) return;
@@ -110,7 +125,7 @@ export function createRoverMask(status, getSource, onChange) {
         if (response.status === 429) {
           lastSampleAt = -Infinity;
           snapshot = null;
-          report(frame.still ? "Rover mask · Core ML busy · re-lock to retry" : "Rover mask · Core ML busy");
+          report(frame.still ? "Core ML busy · re-lock to retry" : "Core ML busy");
           return;
         }
         if (!response.ok) throw new Error("Core ML mask request failed");
@@ -122,13 +137,14 @@ export function createRoverMask(status, getSource, onChange) {
             width > maxMaskEdge || height > maxMaskEdge || bytes.byteLength !== width * height * 4) {
           throw new Error("Core ML mask dimensions are invalid");
         }
-        ready = true;
+        readyModels.add(selected);
         const canvas = outline(new Float32Array(bytes), width, height);
         result = { frame, box, crop, canvas, sampledAt: now };
-        report(canvas ? "Rover mask · Core ML" : "Rover mask · no outline found");
+        report(canvas ? "Core ML" : "no outline found");
         onChange();
       } catch {
         if (pending !== job) return;
+        readyModels.delete(selected);
         unavailable = true;
         clear();
       } finally {

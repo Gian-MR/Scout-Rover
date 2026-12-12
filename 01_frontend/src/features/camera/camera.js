@@ -94,6 +94,8 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   const yoloToggle = $("enableYolo");
   const skeletonToggle = $("enableSkeleton");
   const maskToggle = $("enableMask");
+  const maskModel = $("maskModel");
+  roverMask.setModel(maskModel.value);
   let yoloEnabled = true;
   let skeletonEnabled = true;
   let maskEnabled = false;
@@ -173,6 +175,10 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   maskToggle.onclick = () => {
     if (!yoloEnabled) setYolo(true);
     setMask(!maskEnabled);
+  };
+  maskModel.onchange = () => {
+    roverMask.setModel(maskModel.value);
+    if (maskEnabled) carTracking.sampleStillMask();
   };
 
   function usesYoloVideoFrames() {

@@ -100,12 +100,27 @@ struct VisionRunner {
         let arguments = CommandLine.arguments
         let task = arguments[1]
         let modelURL = URL(fileURLWithPath: arguments[2])
-        let sam = task == "mask" ? try MobileSAM(
-            encoderURL: modelURL,
-            decoderURL: URL(fileURLWithPath: arguments[3]),
-            weightsURL: URL(fileURLWithPath: arguments[4])
-        ) : nil
-        let model = sam == nil ? try VisionModel(url: modelURL, task: task) : nil
+        let predictMask: ((Data, [Float]) throws -> (width: Int, height: Int, pixels: Data))?
+        switch task {
+        case "mask":
+            let sam = try MobileSAM(
+                encoderURL: modelURL,
+                decoderURL: URL(fileURLWithPath: arguments[3]),
+                weightsURL: URL(fileURLWithPath: arguments[4])
+            )
+            predictMask = { image, prompt in
+                let wheels = stride(from: 4, to: prompt.count, by: 2).map {
+                    SIMD2(prompt[$0], prompt[$0 + 1])
+                }
+                return try sam.predict(imageData: image, box: Array(prompt.prefix(4)), wheels: wheels)
+            }
+        case "mask-edgesam":
+            let sam = try EdgeSAM(encoderURL: modelURL, decoderURL: URL(fileURLWithPath: arguments[3]))
+            predictMask = sam.predict
+        default:
+            predictMask = nil
+        }
+        let model = predictMask == nil ? try VisionModel(url: modelURL, task: task) : nil
         let stdout = FileHandle.standardOutput
         while let line = readLine() {
             do {
@@ -114,15 +129,12 @@ struct VisionRunner {
                     throw VisionError.invalidImage
                 }
                 let result = try autoreleasepool {
-                    if let sam {
+                    if let predictMask {
                         let prompt = parts[0].split(separator: ",").compactMap { Float($0) }
                         guard parts.count == 2, prompt.count == 4 || prompt.count == 12,
                               prompt.allSatisfy({ (0...1).contains($0) }),
                               prompt[0] < prompt[2], prompt[1] < prompt[3] else { throw VisionError.invalidImage }
-                        let wheels = stride(from: 4, to: prompt.count, by: 2).map {
-                            SIMD2(prompt[$0], prompt[$0 + 1])
-                        }
-                        return try sam.predict(imageData: image, box: Array(prompt.prefix(4)), wheels: wheels)
+                        return try predictMask(image, prompt)
                     }
                     guard let model else { throw VisionError.unsupportedModel }
                     return try model.predict(imageData: image)

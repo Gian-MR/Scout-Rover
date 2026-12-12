@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
-import { access, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { access, mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -17,9 +18,22 @@ const samRevision = "1a87f0e568226d4bb3f32c0b9d5cdda48408e4c4";
 const samPackages = ["mobile_sam_encoder.mlpackage", "mobile_sam_decoder.mlpackage"];
 const samPrompt = "mobile_sam_prompt_encoder_weights.json";
 const samFiles = [...samPackages.flatMap((name) => sources.map((file) => `${name}/${file}`)), samPrompt];
+const edgeSource = fileURLToPath(new URL("./coreml-edge-sam.swift", import.meta.url));
+const edgeRevision = "32266dda3cf1d5ea1cdccd386de1eb3355d0f0b9";
+const edgeUrl = `https://huggingface.co/spaces/chongzhou/EdgeSAM/resolve/${edgeRevision}/weights`;
+const edgeArchives = [
+  ["edge_sam_3x_encoder.mlpackage", "9c749659493a12948937a845cc9c0578930c3532ebbdbaf64c71a32c7a3a6dec"],
+  ["edge_sam_3x_decoder.mlpackage", "f8a278c28ee831e1a43e6f8e1ea5f2c9f0dd7dc4965ef6126204958217fcff7e"],
+];
+const edgeFiles = edgeArchives.flatMap(([name]) => sources.map((file) => `${name}/${file}`));
 const maxFrameBytes = 2 * 1024 * 1024;
 
-async function cachedModel(name, url, files) {
+function downloadFile(url, file) {
+  return run("/usr/bin/curl", ["--fail", "--silent", "--show-error", "--location", "--retry", "2",
+    "--max-time", "60", url, "--output", file]);
+}
+
+async function cachedModel(name, url, files, prepare) {
   const cache = join(homedir(), "Library", "Caches", "Scout-Rover");
   const destination = join(cache, name);
   const verify = () => Promise.all(files.map((file) => access(join(destination, file))));
@@ -32,12 +46,17 @@ async function cachedModel(name, url, files) {
   const download = await mkdtemp(join(cache, "download-"));
   const staging = join(download, name);
   try {
-    for (const source of files) {
-      const file = join(staging, source);
-      await mkdir(dirname(file), { recursive: true });
-      await run("/usr/bin/curl", ["--fail", "--silent", "--show-error", "--location", "--retry", "2",
-        "--max-time", "60", `${url}/${source}`, "--output", file]);
+    if (prepare) {
+      await mkdir(staging);
+      await prepare(url, staging);
+    } else {
+      for (const source of files) {
+        const file = join(staging, source);
+        await mkdir(dirname(file), { recursive: true });
+        await downloadFile(`${url}/${source}`, file);
+      }
     }
+    await Promise.all(files.map((file) => access(join(staging, file))));
     try {
       await rename(staging, destination);
     } catch (error) {
@@ -47,6 +66,16 @@ async function cachedModel(name, url, files) {
     return destination;
   } finally {
     await rm(download, { recursive: true, force: true });
+  }
+}
+
+async function prepareEdgePackages(url, staging) {
+  for (const [name, expectedHash] of edgeArchives) {
+    const archive = join(dirname(staging), `${name}.zip`);
+    await downloadFile(`${url}/${name}.zip`, archive);
+    const hash = createHash("sha256").update(await readFile(archive)).digest("hex");
+    if (hash !== expectedHash) throw new Error(`Invalid EdgeSAM archive checksum for ${name}`);
+    await run("/usr/bin/unzip", ["-q", archive, "-d", staging], { timeout: 30000 });
   }
 }
 
@@ -61,13 +90,14 @@ function normalizedCoordinates(header, count) {
 export function coreMLVision() {
   function mount(server, task, getModel) {
     let native, busy = false, closed = false;
+    const isMask = task === "mask" || task === "mask-edgesam";
 
     async function launch() {
       const build = await mkdtemp(join(tmpdir(), "scout-coreml-"));
       try {
         const binary = join(build, "vision");
         const models = await getModel();
-        await run("/usr/bin/xcrun", ["swiftc", "-O", swiftSource, samSource, "-o", binary], { timeout: 30000 });
+        await run("/usr/bin/xcrun", ["swiftc", "-O", swiftSource, samSource, edgeSource, "-o", binary], { timeout: 30000 });
         const compiled = await Promise.all(models.map(async (model) => {
           if (!model.endsWith(".mlpackage")) return model;
           await run("/usr/bin/xcrun", ["coremlcompiler", "compile", model, build], { timeout: 30000 });
@@ -106,7 +136,7 @@ export function coreMLVision() {
         return;
       }
       let prompt = "";
-      if (task === "mask") {
+      if (isMask) {
         const box = normalizedCoordinates(request.headers["x-rover-box"], 4);
         const wheels = request.headers["x-rover-wheels"] === undefined
           ? [] : normalizedCoordinates(request.headers["x-rover-wheels"], 8);
@@ -137,8 +167,8 @@ export function coreMLVision() {
         response.writeHead(200, {
           "Content-Type": "application/octet-stream",
           "Cache-Control": "no-store",
-          [task === "mask" ? "X-Mask-Width" : "X-Depth-Width"]: width,
-          [task === "mask" ? "X-Mask-Height" : "X-Depth-Height"]: height,
+          [isMask ? "X-Mask-Width" : "X-Depth-Width"]: width,
+          [isMask ? "X-Mask-Height" : "X-Depth-Height"]: height,
         }).end(pixels);
       } catch (error) {
         server.config.logger.warn(`Core ML ${task} unavailable: ${error.message}`);
@@ -158,6 +188,10 @@ export function coreMLVision() {
       const directory = await cachedModel(`MobileSAM-${samRevision}`,
         `https://huggingface.co/mlboydaisuke/MobileSAM-CoreML/resolve/${samRevision}`, samFiles);
       return [...samPackages, samPrompt].map((file) => join(directory, file));
+    });
+    mount(server, "mask-edgesam", async () => {
+      const directory = await cachedModel(`EdgeSAM-3x-${edgeRevision}`, edgeUrl, edgeFiles, prepareEdgePackages);
+      return edgeArchives.map(([name]) => join(directory, name));
     });
     mount(server, "yolo", async () => {
       await access(yoloModel);
