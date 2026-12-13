@@ -6,6 +6,8 @@ Start the web app with `npm run dev`. Choose **Device camera**, open a video fil
 
 **Rover skeleton** draws the estimated wheel positions. Turn on **Rover mask**, then click a detected RC car to lock it and see its silhouette. When Live depth is on, click the car in the original image on the left. Either toggle enables YOLO MAE automatically. Turning YOLO MAE off releases the lock and turns off both dependent features.
 
+During video playback the overlay follows measured movement between detections. When the rover leaves the frame, the outline disappears. The station looks for a matching return for up to 1.2 seconds. If the lock is lost or several cars could match, click the rover again. On smooth, light floors, video mask cleanup helps separate the tires and chassis from shadows.
+
 Use **Mask model** under **Vision** to switch between MobileSAM (the default) and EdgeSAM-3x while the rover is locked. EdgeSAM-3x uses the pretrained weights with extra cleanup for smooth, reflective backgrounds. Both run on Core ML alongside the other enabled features with a 0 ms sampling interval and one mask request at a time. Run the station locally on Apple Silicon with Xcode selected. Vite downloads and caches each model on first use. [MobileSAM Core ML packages](https://huggingface.co/mlboydaisuke/MobileSAM-CoreML) · [EdgeSAM-3x Core ML packages](https://github.com/chongzhou96/EdgeSAM#checkpoints)
 
 **AprilTag** enables tag detection and telemetry.
@@ -17,3 +19,17 @@ Select **Live depth** in **Mission controls** to see relative depth for the curr
 Choose **Images** in the camera source dropdown. Use **Open images…** for one or more photos or **Open folder…** to include images in its subfolders. Use **Previous** and **Next** to move through the set. JPEG, PNG, and WebP are examples of formats the browser can open.
 
 Enabled vision features analyze each photo when it opens. The rover mask starts when you lock onto a detected car in the photo. With **Live depth** on, each photo gets its own relative-depth map. Rover detections, goal markers, and obstacles stay associated with the photo while the set is open.
+
+## Check rover video tracking
+
+Run `node --test 01_frontend/tests/*.test.mjs 01_frontend/tests/tag-geometry.mjs` for the automated checks that need no recordings.
+
+For the Playwright checks, start `npm run dev` locally on Apple Silicon with Chrome and Xcode installed. Set `STATION_URL` if the station is running somewhere other than `http://127.0.0.1:5173`. Pass the folder containing the original `IMG_1862.MOV`, `IMG_1863.MOV` and `IMG_1866.MOV` files. Only the annotations are included in the repository.
+
+```sh
+node 01_frontend/tests/rover-video.mjs "$HOME/Downloads"
+MASK_MODEL=edgesam node 01_frontend/tests/rover-video.mjs "$HOME/Downloads"
+node 01_frontend/tests/rover-segmentation.mjs "$HOME/Downloads"
+```
+
+The playback test selects the rover once per clip and checks the visible overlay through exits and returns. The segmentation test compares both models against the same hand-marked frames using fixed detector boxes and wheel prompts.

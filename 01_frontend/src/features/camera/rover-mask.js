@@ -2,6 +2,7 @@ import { followsBox } from "../../../../vision/rover-tracking/rover-association.
 import {
   motionBetween, projectBox, registerSilhouette, resemblesRover,
 } from "../../../../vision/rover-tracking/rover-motion.js";
+import { refineVideoMask } from "../../../../vision/rover-tracking/rover-silhouette.js";
 import { frameFit } from "./video-frame.js";
 
 const interval = 0;
@@ -78,6 +79,9 @@ function outline(values, width, height) {
 }
 
 export function createRoverMask(status, getSource, onChange) {
+  const colors = document.createElement("canvas");
+  colors.width = colors.height = maxMaskEdge;
+  const colorContext = colors.getContext("2d", { willReadFrequently: true });
   let enabled = false;
   let pending = null;
   let result = null;
@@ -136,7 +140,7 @@ export function createRoverMask(status, getSource, onChange) {
       if (!frame.still) snapshot = { ...frame, maskSnapshot: true };
       report(ready ? "Core ML" : "starting Core ML");
       try {
-        const { input, headers, crop } = prepareRoverCrop(frame, box, wheels);
+        const { input, prompt, headers, crop } = prepareRoverCrop(frame, box, wheels);
         const body = await new Promise((resolve) => input.toBlob(resolve, "image/jpeg", 0.92));
         if (pending !== job) return;
         if (!body) throw new Error("Rover crop could not be encoded");
@@ -165,7 +169,13 @@ export function createRoverMask(status, getSource, onChange) {
           throw new Error("Core ML mask dimensions are invalid");
         }
         readyModels.add(selected);
-        const canvas = outline(new Float32Array(bytes), width, height);
+        let values = new Float32Array(bytes);
+        if (!frame.still && width === maxMaskEdge && height === maxMaskEdge) {
+          colorContext.drawImage(input, 0, 0, width, height);
+          const image = colorContext.getImageData(0, 0, width, height);
+          values = refineVideoMask(values, image, prompt, crop);
+        }
+        const canvas = outline(values, width, height);
         result = { frame, box, crop, canvas, sampledAt: now };
         report(canvas ? "Core ML" : "no outline found");
         onChange();
