@@ -4,7 +4,9 @@ Start the web app with `npm run dev`. Choose **Device camera**, open a video fil
 
 **YOLO MAE** uses Core ML for inference on Apple Silicon through the local Vite server. The camera status shows the active backend. Browser CPU inference is used if the native service is unavailable.
 
-**Rover skeleton** marks all four wheels and draws three lines along the body between the two axles. It checks the image between the tires to tell the axles apart from the sides, even when perspective shortens the wheelbase. The skeleton may disappear when a wheel is hidden. Turn on **Rover mask**, then click a detected RC car to lock it and see its silhouette. When Live depth is on, click the car in the original image on the left. Either toggle enables YOLO MAE automatically. Turning YOLO MAE off releases the lock and turns off both dependent features.
+**Rover skeleton** marks the wheels and connects the axles. The arrow points toward the estimated front of the car in the camera image, even when the car backs up. A green arrow means the camera sees evidence of a rear wing. Photos and unlocked previews use one frame. Click the car in a video to lock it and require two agreeing observations. An amber arrow follows the skeleton for up to half a second after the wing becomes unclear. Conflicting evidence hides the arrow. A hidden wheel can also make the skeleton disappear. If an AprilTag supplies the locked car's heading, its arrow takes priority.
+
+Turn on **Rover mask**, then click a detected RC car to see its silhouette. When Live depth is on, click the car in the original image on the left. Either the skeleton or mask toggle enables YOLO MAE automatically. Turning YOLO MAE off releases the lock and turns off both dependent features.
 
 During video playback the overlay follows measured movement between detections. When the rover leaves the frame, the outline disappears. The station looks for a matching return for up to 1.2 seconds. If the lock is lost or several cars could match, click the rover again. On smooth, light floors, video mask cleanup helps separate the tires and chassis from shadows.
 
@@ -31,6 +33,9 @@ node 01_frontend/tests/rover-video.mjs "$HOME/Downloads"
 MASK_MODEL=edgesam node 01_frontend/tests/rover-video.mjs "$HOME/Downloads"
 node 01_frontend/tests/rover-segmentation.mjs "$HOME/Downloads"
 node 01_frontend/tests/rover-skeleton.mjs "$HOME/Downloads"
+node 01_frontend/tests/rover-heading.mjs "$HOME/Downloads"
 ```
 
 The playback test selects the rover once per clip and checks the visible overlay through exits and returns. The segmentation test compares both models against the same hand-marked frames using fixed detector boxes and wheel prompts. The skeleton test estimates the wheels again on 30 selected crops. It counts missing skeletons and body lines more than 20° from the manually reviewed axis as misses.
+
+The heading test also expects the 22 original photos in `$HOME/Downloads/RC cars/`. It runs the tracker at successive media timestamps with Core ML, measures 360° heading against marked axle centers, and selects each car in a photo independently. It writes a local gallery and JSON diagnostics under `test-results/rover-heading/`. Open `index.html` to inspect the overlays. To run a subset, append one or more of `1862`, `1863`, `1866` and `photos` to the command. See the [heading results and limitations](docs/rover-heading-results.md).

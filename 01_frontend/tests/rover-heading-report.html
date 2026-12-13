@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rover heading review</title>
+<style>
+  :root { color-scheme:dark; background:#10171b; color:#f1f5f6; font:15px/1.5 system-ui,sans-serif }
+  body { max-width:1360px; margin:32px auto; padding:0 4vw }
+  h1 { font-size:clamp(1.7rem,4vw,2.6rem); letter-spacing:-.04em; margin:0 }
+  p,small { color:#baccd3 }
+  p { margin:.4rem 0 1rem }
+  a { color:#9cddff; text-decoration:none }
+  a:hover { text-decoration:underline }
+  section { overflow:auto }
+  table { width:100%; white-space:nowrap; border-collapse:collapse; font-variant-numeric:tabular-nums }
+  th,td { text-align:right; padding:.38rem .8rem; border-bottom:1px solid #30404a }
+  th:first-child,td:first-child { padding-left:0; text-align:left; position:sticky; left:0; background:#10171b }
+  th { color:#baccd3; font-weight:500 }
+  nav,footer { display:flex; flex-wrap:wrap; gap:.7rem; align-items:center; margin:1.2rem 0 }
+  button,select,dialog { color:inherit; background:#1a252b; border:1px solid #34474f; border-radius:8px; font:inherit }
+  button,select { padding:.45rem .7rem; cursor:pointer }
+  button:hover,select:hover { border-color:#9cddff }
+  main { display:grid; gap:1rem; grid-template-columns:repeat(auto-fill,minmax(min(100%,295px),1fr)) }
+  main button { text-align:left; padding:0; overflow:hidden; display:flex; flex-direction:column }
+  main img { width:100%; height:255px; object-fit:contain; background:#0a1014 }
+  main b,main span { display:block; margin:.5rem .85rem 0; overflow-wrap:anywhere; max-width:calc(100% - 1.7rem) }
+  main span { margin:0 .85rem .8rem }
+  .wing { color:#72efb0 } .memory { color:#ffb354 } .review { color:#ffac99 } .omit { color:#afbdc5 }
+  dialog { padding:1rem; max-width:94vw; box-sizing:border-box }
+  dialog::backdrop { background:#000c }
+  figure { margin:0 auto; position:relative; width:fit-content; overflow:hidden }
+  figure img { display:block; max-width:82vw; max-height:71vh }
+  mark { position:absolute; background:white; color:#0a1014; border:2px solid #0a1014; border-radius:50%; font:bold 13px/1.45 system-ui; width:20px; text-align:center; transform:translate(-50%,-50%) }
+  figure:not(.labels) mark { display:none }
+  footer { margin:.75rem 0 0; justify-content:space-between }
+  h2 { margin:0 0 .5rem; font-size:1rem; overflow-wrap:anywhere }
+</style>
+<h1>Which end is the front?</h1>
+<p>Coverage is the share of scorable views with an arrow. End accuracy is the share of arrows pointing to the correct end. Each car in a photo counts separately.</p>
+<section><table>
+  <thead><tr><th>Source</th><th>Scored</th><th>Correct end</th><th>Reversed</th><th>Unknown</th><th>Coverage</th><th>End accuracy</th><th>Within 20°</th></tr></thead>
+  <tbody></tbody>
+</table></section>
+<nav>
+  <select aria-label="Source" id="source"><option value="">All sources</option></select>
+  <select aria-label="Result" id="filter">
+    <option value="review">Unknown or over 20°</option><option value="unknown">No arrow</option>
+    <option value="errors">Over 20°</option><option value="memory">From memory</option>
+    <option value="wing">Direct evidence</option><option value="omit">Unscorable</option>
+    <option value="all">All observations</option>
+  </select>
+  <output aria-live="polite"></output>
+</nav>
+<p><span class="wing">Green</span> shows a direct wing observation. <span class="memory">Amber</span> uses a recent observation. Select a frame to compare the arrow with the marked front and rear. Box confidence measures car detection.</p>
+<main></main>
+<dialog>
+  <h2></h2>
+  <figure class="labels"><img alt="Tracking overlay"><mark>F</mark><mark>R</mark></figure>
+  <footer><label><input type="checkbox" checked> Marked axle centers</label><button>Close</button></footer>
+</dialog>
+<script>
+  const groups = /*RESULTS*/[];
+  const get = selector => document.querySelector(selector);
+  const source = get("#source"), filter = get("#filter"), dialog = get("dialog");
+  const entries = [];
+  for (const {group,rows,summary} of groups) {
+    for (const score of summary.filter(s => s.field === "heading")) {
+      const name = group === "photos" ? ({yellow:"Yellow buggy",orange:"Orange buggy",truck:"Truck",all:"All photo cars"})[score.name] : "IMG_" + group;
+      source.add(new Option(name, score.name));
+      const row = get("tbody").insertRow();
+      const link = document.createElement("a");
+      link.href = group + ".json";
+      link.textContent = name;
+      row.insertCell().append(link);
+      for (const key of ["total","correct","wrong","unknown","coverage","accuracy","within20"]) row.insertCell().textContent = score[key];
+    }
+    rows.forEach((r,i) => {
+      const error = r.truth == null || r.heading == null ? null : Math.abs((r.heading - r.truth + 540) % 360 - 180);
+      const title = r.file ? r.file + " · " + r.car : "IMG_" + group + " · " + Number(r.time.toFixed(3)) + " s";
+      const status = r.truth == null ? "omit" : error == null ? "unknown" : error > 20 ? "errors" : "ok";
+      const reason = r.reason === "uncertain" ? (r.wing == null ? "No clear wing" : "Awaiting confirmation") : r.reason;
+      const detail = status === "omit" ? "Unscorable · " + r.visibility : error == null ? "No arrow · " + reason :
+        (error >= 90 ? "Reversed" : "Correct end") + " · " + error.toFixed(1) + "° · " + (r.source === "memory" ? "memory" : "wing");
+      entries.push({ r, group, status, title, detail, url:group + "-" + i + ".jpg" });
+    });
+  }
+  function render() {
+    const main = get("main");
+    main.replaceChildren();
+    for (const {r,group,status,title,detail,url} of entries) {
+      if (source.value && source.value !== group && source.value !== r.car && !(source.value === "all" && r.file)) continue;
+      const review = ["unknown","errors"].includes(status);
+      if (filter.value === "review" ? !review : !["all",status,r.heading == null ? "" : r.source].includes(filter.value)) continue;
+      const button = document.createElement("button"), image = new Image(), name = document.createElement("b"), info = document.createElement("span");
+      image.alt = "";
+      image.loading = "lazy";
+      image.src = url;
+      name.textContent = title;
+      info.textContent = detail;
+      info.className = review ? "review" : status === "omit" ? "omit" : r.source;
+      button.append(image,name,info);
+      button.onclick = () => {
+        get("dialog h2").textContent = title + " · " + detail;
+        get("figure img").src = url;
+        document.querySelectorAll("mark").forEach((el,i) => {
+          const point = i ? r.rear : r.front;
+          el.hidden = !point;
+          if (point) { el.style.left = 100*point[0] + "%"; el.style.top = 100*point[1] + "%"; }
+        });
+        dialog.showModal();
+      };
+      main.append(button);
+    }
+    get("output").textContent = main.childElementCount + " of " + entries.length + " observations";
+  }
+  source.onchange = filter.onchange = render;
+  get("dialog button").onclick = () => dialog.close();
+  get("dialog input").onchange = e => get("figure").classList.toggle("labels",e.target.checked);
+  render();
+</script>
+</html>
