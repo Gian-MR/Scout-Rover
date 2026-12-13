@@ -2,6 +2,7 @@ import { containsPoint, createRoverAssociation } from "../../../../vision/rover-
 import { createRoverOverlaySmoother } from "../../../../vision/rover-tracking/rover-overlay.js";
 import { createRoverMotion, motionBetween, projectBox } from "../../../../vision/rover-tracking/rover-motion.js";
 import { createWheelEstimator } from "../../../../vision/rover-tracking/rover-wheels.js";
+import { alignHeading, createHeadingTracker, createWingDetector } from "../../../../vision/rover-tracking/rover-heading.js";
 
 const sampleInterval = 250;
 const coreMLSampleInterval = 0;
@@ -10,12 +11,14 @@ const maxSampleWidth = 640;
 const motionEdge = 288;
 
 export function createCarTracking(onChange, {
-  loadDetector, mask, redraw,
+  loadDetector, mask, redraw, clock = performance,
 }) {
   const association = createRoverAssociation();
   const frame = document.createElement("canvas");
   const context = frame.getContext("2d");
   const estimateWheels = createWheelEstimator();
+  const detectWing = createWingDetector();
+  const headingTracker = createHeadingTracker();
   const smoother = createRoverOverlaySmoother();
   const motion = createRoverMotion();
   const thumbnail = document.createElement("canvas");
@@ -49,6 +52,7 @@ export function createCarTracking(onChange, {
     lastSampleAt = -Infinity;
     lastSampleKey = null;
     association.reset();
+    headingTracker.reset();
     motion.reset();
     overlayPosition = null;
     stillFrame = wheelOverlay = overlay = null;
@@ -58,19 +62,31 @@ export function createCarTracking(onChange, {
 
   function expire(now) {
     const observation = association.expire(now);
+    if (headingTracker.expire(now) && overlay) overlay.heading = null;
     if (!observation.box && !observation.candidates.length) wheelOverlay = null;
     if (observation !== displayed) {
+      headingTracker.reset();
       overlay = null;
       smoother?.reset();
       show(observation.state, observation);
     }
   }
 
-  function updateOverlay(observation, position = overlayPosition) {
+  function estimateSkeleton(box) {
+    const points = estimateWheels(frame, box);
+    return { box, points, measured: points ? detectWing(frame, box, points) : null };
+  }
+
+  function updateOverlay(observation, position = overlayPosition, sampledAt = null) {
     const shift = motionBetween(overlayPosition, position);
     overlayPosition = position;
-    overlay = smoother.update(observation, wheelOverlay?.points ?? null, shift);
+    const points = wheelOverlay?.points ?? null;
+    const heading = headingTracker.update(points, frame, wheelOverlay?.measured ?? null,
+      observation.box && !stillFrame ? sampledAt : null);
+    overlay = smoother.update(observation, points, shift);
+    overlay.heading = alignHeading(heading, points, overlay.wheels, frame);
     show(observation.state, observation);
+    return heading;
   }
 
   function currentOverlay() {
@@ -80,6 +96,7 @@ export function createCarTracking(onChange, {
     if (!observation.box || !shift) return base;
     const move = (point) => ({ ...point, x: point.x + shift.x, y: point.y + shift.y });
     return {
+      heading: base.heading,
       observation: { ...observation, box: projectBox(observation.box, shift, true) },
       wheels: wheels?.map(move),
     };
@@ -107,15 +124,16 @@ export function createCarTracking(onChange, {
     return sample;
   }
 
-  function changeSelection() {
+  function changeSelection(now) {
     // A pending search still describes the same feed and can update a new lock.
     // Discard work carrying the previous lock's mask or motion history.
     if (state === "confirmed" || state === "recovering") generation++;
     motion.reset();
     overlayPosition = null;
     smoother.reset();
+    headingTracker.reset();
     mask.clear();
-    updateOverlay(association.observation);
+    updateOverlay(association.observation, null, now);
   }
 
   function bestCandidate(candidates) {
@@ -145,13 +163,13 @@ export function createCarTracking(onChange, {
       skeletonEnabled = enabled;
       const observation = association.observation;
       const box = observation.box ?? bestCandidate(observation.candidates);
-      wheelOverlay = enabled && stillFrame && box ? { box, points: estimateWheels(frame, box) } : null;
+      wheelOverlay = enabled && stillFrame && box ? estimateSkeleton(box) : null;
       smoother.reset();
       updateOverlay(observation);
     },
     sampleStillMask() {
       const { box } = association.observation;
-      if (stillFrame && box) sampleMask(stillFrame, box, performance.now());
+      if (stillFrame && box) sampleMask(stillFrame, box, clock.now());
     },
     preload() {
       // The first sample can retry and report a failure if preloading fails.
@@ -167,7 +185,7 @@ export function createCarTracking(onChange, {
       const { observation } = currentOverlay();
       if (observation.box && containsPoint(observation.box, point)) {
         association.deselect();
-        changeSelection();
+        changeSelection(now);
         return true;
       }
       const hits = observation.candidates
@@ -178,9 +196,9 @@ export function createCarTracking(onChange, {
         const selected = association.observation.box;
         if (skeletonEnabled && wheelOverlay?.box !== selected) {
           // An in-flight video sample may already have replaced the displayed detection's pixels.
-          wheelOverlay = still || !inFlight ? { box: selected, points: estimateWheels(frame, selected) } : null;
+          wheelOverlay = still || !inFlight ? estimateSkeleton(selected) : null;
         }
-        changeSelection();
+        changeSelection(now);
         if (stillFrame) sampleMask(stillFrame, selected, now);
       }
       return true;
@@ -204,7 +222,7 @@ export function createCarTracking(onChange, {
           show("loading");
           await prepareDetector();
         }
-        const sampledAt = performance.now();
+        const sampledAt = clock.now();
         const media = videoFrame ?? getFrame();
         if (
           generation !== sampledGeneration || !media || media.still !== still ||
@@ -236,23 +254,24 @@ export function createCarTracking(onChange, {
         lastSampleKey = media.key;
         const boxes = await detector.detect(frame, inFlight.signal);
         if (generation !== sampledGeneration) return;
-        if (!still) association.expire(performance.now());
+        if (!still) association.expire(clock.now());
         const observation = association.update(boxes, sampledAt, motion.evidence(sample));
         const detected = observation.box && boxes.includes(observation.box);
         if (sample && detected) motion.confirm(sample, observation.box);
         if (observation.state === "lost") motion.reset();
         stillFrame = still ? media : null;
         const box = observation.box ?? (observation.state === "recovering" ? null : bestCandidate(observation.candidates));
-        wheelOverlay = skeletonEnabled && box ? { box, points: estimateWheels(frame, box) } : null;
-        updateOverlay(observation, sample?.position ?? null);
+        wheelOverlay = skeletonEnabled && box ? estimateSkeleton(box) : null;
+        const heading = updateOverlay(observation, sample?.position ?? null, sampledAt);
         if (maskFrame && detected) {
-          maskFrame.roverOverlay = { observation, wheels: wheelOverlay?.points ?? null };
+          maskFrame.roverOverlay = { observation, wheels: wheelOverlay?.points ?? null, heading };
           sampleMask(maskFrame, observation.box, sampledAt);
         }
       } catch {
         if (generation === sampledGeneration) {
           detector = null;
           association.reset();
+          headingTracker.reset();
           motion.reset();
           wheelOverlay = null;
           overlay = null;

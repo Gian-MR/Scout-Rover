@@ -1,6 +1,6 @@
 import { frameFit } from "./video-frame.js";
 
-export function drawRoverTrack(ctx, observation, geometry, media, canvasWidth, canvasHeight, wheels) {
+export function drawRoverTrack(ctx, observation, geometry, media, canvasWidth, canvasHeight, wheels, heading) {
   if (!observation || (!observation.box && !observation.candidates.length)) return;
   const frame = frameFit(media, canvasWidth, canvasHeight);
   if (!frame) return;
@@ -16,11 +16,11 @@ export function drawRoverTrack(ctx, observation, geometry, media, canvasWidth, c
     drawDetection(ctx, frame, candidate, "#ff7474");
   }
   if (observation.box) drawDetection(ctx, frame, observation.box, "#a1ffca", geometry);
-  if (wheels) drawSkeleton(ctx, frame, wheels);
+  if (wheels) drawSkeleton(ctx, frame, wheels, observation.box && geometry?.heading ? null : heading);
   ctx.restore();
 }
 
-function drawSkeleton(ctx, frame, points) {
+function drawSkeleton(ctx, frame, points, heading) {
   const wheels = points.map(({ x, y }) => ({ x: frame.left + x * frame.width, y: frame.top + y * frame.height }));
   const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
   const axleCenters = [midpoint(wheels[0], wheels[1]), midpoint(wheels[2], wheels[3])];
@@ -29,15 +29,12 @@ function drawSkeleton(ctx, frame, points) {
     return { x: x + (axle.x - x) * 0.42, y: y + (axle.y - y) * 0.42 };
   });
   const scale = Math.max(0.35, Math.min(1, Math.hypot(wheels[0].x - wheels[1].x, wheels[0].y - wheels[1].y) / 75));
-  const [frontLeft, frontRight, rearRight, rearLeft] = chassis;
-
   ctx.beginPath();
-  ctx.moveTo(frontLeft.x, frontLeft.y);
+  ctx.moveTo(chassis[0].x, chassis[0].y);
   for (const point of chassis.slice(1)) ctx.lineTo(point.x, point.y);
   ctx.closePath();
-  const [front, rear] = axleCenters;
-  ctx.moveTo(front.x, front.y);
-  ctx.lineTo(rear.x, rear.y);
+  ctx.moveTo(axleCenters[0].x, axleCenters[0].y);
+  ctx.lineTo(axleCenters[1].x, axleCenters[1].y);
   for (const [index, wheel] of wheels.entries()) {
     ctx.moveTo(chassis[index].x, chassis[index].y);
     ctx.lineTo(wheel.x, wheel.y);
@@ -59,6 +56,33 @@ function drawSkeleton(ctx, frame, points) {
     ctx.fill();
     ctx.stroke();
   }
+  if (heading?.front != null) {
+    drawHeading(ctx, midpoint(...axleCenters), axleCenters[heading.front], heading.source);
+  }
+}
+
+function drawHeading(ctx, center, front, source) {
+  const dx = front.x - center.x, dy = front.y - center.y;
+  const length = Math.hypot(dx, dy) * 1.18;
+  const size = Math.min(13, length * 0.55);
+  ctx.save();
+  ctx.translate(center.x, center.y);
+  ctx.rotate(Math.atan2(dy, dx));
+  ctx.beginPath();
+  ctx.moveTo(0, -size * 0.17);
+  ctx.lineTo(length - size, -size * 0.17);
+  ctx.lineTo(length - size, -size * 0.58);
+  ctx.lineTo(length, 0);
+  ctx.lineTo(length - size, size * 0.58);
+  ctx.lineTo(length - size, size * 0.17);
+  ctx.lineTo(0, size * 0.17);
+  ctx.closePath();
+  ctx.strokeStyle = "#08120e";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = source === "memory" ? "#ffb354" : "#62ffac";
+  ctx.fill();
+  ctx.restore();
 }
 
 function drawDetection(ctx, frame, box, color, geometry) {

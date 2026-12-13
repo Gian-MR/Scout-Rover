@@ -53,14 +53,14 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     draw();
   });
   const depth = bindLiveDepth(() => roverMask.depthFrame ?? getFrame(), (frame) => {
-    const { observation, wheels } = frame.roverOverlay ?? carTracking.overlay;
+    const { observation, wheels, heading } = frame.roverOverlay ?? carTracking.overlay;
     const geometry = tagTelemetry.roverGeometry;
     const tag = detected;
     return (ctx, width, height) => {
       roverMask.draw(ctx, frame, width, height, observation.box, true);
       if (yoloEnabled) {
         drawRoverTrack(ctx, observation, tagEnabled() ? geometry : null, frame, width, height,
-          skeletonEnabled ? wheels : null);
+          skeletonEnabled ? wheels : null, heading);
       }
       if (frame.still && tagEnabled()) drawTag(ctx, tag, frame, width, height);
     };
@@ -397,9 +397,9 @@ export function drawCameraOverlays(ctx, width, height) {
   const frame = getFrame();
   if (!frame) return;
   if (carTracking) {
-    const { observation, wheels } = carTracking.overlay;
+    const { observation, wheels, heading } = carTracking.overlay;
     roverMask.draw(ctx, frame, width, height, observation.box, false, carTracking.position);
-    drawRoverTrack(ctx, observation, tagTelemetry.roverGeometry, frame, width, height, wheels);
+    drawRoverTrack(ctx, observation, tagTelemetry.roverGeometry, frame, width, height, wheels, heading);
   }
   drawTag(ctx, detected, frame, width, height);
 }
