@@ -8,15 +8,27 @@ export function createWheelEstimator() {
     const width = box.width * frame.width;
     const height = box.height * frame.height;
     if (Math.min(width, height) < 36) return null;
-    const scale = Math.min(1, sampleEdge / Math.max(width, height));
-    crop.width = Math.round(width * scale);
-    crop.height = Math.round(height * scale);
-    context.drawImage(
-      frame, box.x * frame.width, box.y * frame.height, width, height,
-      0, 0, crop.width, crop.height,
-    );
-    return estimateWheelPoints(context.getImageData(0, 0, crop.width, crop.height))
-      ?.map(({ x, y }) => ({ x: box.x + x * box.width, y: box.y + y * box.height })) ?? null;
+    function measure(edge) {
+      const scale = Math.min(1, edge / Math.max(width, height));
+      crop.width = Math.round(width * scale);
+      crop.height = Math.round(height * scale);
+      context.drawImage(
+        frame, box.x * frame.width, box.y * frame.height, width, height,
+        0, 0, crop.width, crop.height,
+      );
+      return estimateWheelPoints(context.getImageData(0, 0, crop.width, crop.height));
+    }
+    let points = measure(sampleEdge);
+    // Thick suspension links sometimes merge a tire with the body. At half
+    // scale the same erosion separates wider links. Only retry a weak fit on
+    // an interior crop, and require a regular footprint on the second pass.
+    const offset = points ? diagonalOffset(points) : Infinity;
+    if (offset > 0.2 && Math.max(width, height) >= sampleEdge &&
+        box.x > 0.01 && box.y > 0.01 && box.x + box.width < 0.99 && box.y + box.height < 0.99) {
+      const alternate = measure(sampleEdge / 2);
+      if (alternate && diagonalOffset(alternate) < Math.min(offset, 0.3)) points = alternate;
+    }
+    return points?.map(({ x, y }) => ({ x: box.x + x * box.width, y: box.y + y * box.height })) ?? null;
   };
 }
 
@@ -193,11 +205,14 @@ function components(mask, width, height) {
     const fill = count / (spanX * spanY);
     const x = (sumX / count + 0.5) / width;
     const y = (sumY / count + 0.5) / height;
+    // In a low side view the near wheels can project close to the crop
+    // center. Only relax the exclusion zone for solid, substantial blobs.
+    const minimumRadius = area > 0.009 && fill > 0.65 ? 0.19 : 0.245;
     if (
       area >= 0.0023 && area <= 0.095 && Math.min(spanX, spanY) >= 4 &&
       spanX <= width * 0.34 && spanY <= height * 0.39 &&
       Math.max(spanX, spanY) <= 4 * Math.min(spanX, spanY) &&
-      fill >= 0.27 && Math.hypot(x - 0.5, y - 0.5) >= 0.245
+      fill >= 0.27 && Math.hypot(x - 0.5, y - 0.5) >= minimumRadius
     ) points.push({ x, y, area, fill });
   }
   return points;
@@ -211,17 +226,24 @@ function candidateScore({ x, y, score }) {
   return 0.55 * Math.hypot(x - 0.5, y - 0.5) + score;
 }
 
-function quadrilateralScore([a, b, c, d]) {
+function diagonalOffset([a, b, c, d]) {
+  return Math.hypot(a.x + c.x - b.x - d.x, a.y + c.y - b.y - d.y);
+}
+
+function quadrilateralScore(wheels) {
+  const [a, b, c, d] = wheels;
   const cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
   const turns = [cross(a, b, c), cross(b, c, d), cross(c, d, a), cross(d, a, b)];
   const area = (turns[0] + turns[2]) / 2;
   const sides = [distance(a, b), distance(b, c), distance(c, d), distance(d, a)];
-  if (turns.some((turn) => turn < 0.065) || area < 0.2 || Math.min(...sides) < 0.22) return -Infinity;
+  if (turns.some((turn) => turn < 0.065) || area < 0.17 || Math.min(...sides) < 0.22) return -Infinity;
   // A nearly flat corner often comes from a mark on the hood between
   // two tires when the other axle is outside the frame.
   if (Math.min(...turns) < 0.32 * Math.max(...turns)) return -Infinity;
-  const diagonalOffset = Math.hypot(a.x + c.x - b.x - d.x, a.y + c.y - b.y - d.y);
+  const offset = diagonalOffset(wheels);
+  // A foreshortened footprint needs two diagonals with similar midpoints.
+  if (area < 0.2 && offset > 0.15) return -Infinity;
   // Prefer landmarks that span the crop over paint near the chassis center.
   const centerOffset = Math.hypot(a.x + b.x + c.x + d.x - 2, a.y + b.y + c.y + d.y - 2);
-  return area * 1.2 - diagonalOffset * 0.85 - centerOffset * 0.45;
+  return area * 1.2 - offset * 0.85 - centerOffset * 0.45;
 }

@@ -73,3 +73,12 @@ test("the chassis identifies the axles when perspective makes the wheelbase look
     }
   }
 });
+
+test("solid near wheels in a low side view can project close to the crop center", () => {
+  const centers = [[0.45, 0.21], [0.85, 0.55], [0.50, 0.72], [0.10, 0.48]];
+  const wheels = estimateWheelPoints(frameWithWheels(centers));
+  assert.equal(wheels?.length, 4);
+  for (const [x, y] of centers) {
+    assert.ok(wheels.some((p) => Math.hypot(x - p.x, y - p.y) < 0.04));
+  }
+});
