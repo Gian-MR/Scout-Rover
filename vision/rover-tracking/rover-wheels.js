@@ -29,11 +29,13 @@ export function estimateWheelPoints({ data, width, height }) {
     const green = data[4 * pixel + 1];
     const blue = data[4 * pixel + 2];
     luminance[pixel] = (red + 2 * green + blue) / 4;
-    yellow[pixel] = Math.min(red, green) > 65 && Math.min(red, green) - blue > 28;
+    // Warm reflections can have a blue deficit too. Require saturated rim paint.
+    const paint = Math.min(red, green);
+    yellow[pixel] = paint > 65 && paint - blue > Math.max(28, 0.28 * paint);
   }
 
   // Erosion separates tire tread from the chassis and the thin suspension arms.
-  const tires = [52, 68, 84, 98].flatMap((threshold) => {
+  const tires = [26, 52, 68, 84, 98].flatMap((threshold) => {
     const dark = luminance.map((value) => Number(value < threshold));
     const core = erode(erode(dark, width, height), width, height);
     const inner = erode(erode(core, width, height), width, height);
@@ -64,7 +66,7 @@ export function estimateWheelPoints({ data, width, height }) {
     return {
       ...point,
       rimArea,
-      score: Math.min(point.area, 0.025) * 7 + point.fill * 0.16 + (rimArea ? 0.22 : 0),
+      score: Math.min(point.area, 0.025) * 7 + point.fill * 0.16 + (rimArea ? 0.12 : 0),
     };
   });
 
@@ -101,12 +103,36 @@ export function estimateWheelPoints({ data, width, height }) {
   }
   if (!best) return null;
 
-  return orderByAxle(best, width, height);
+  return orderByAxle(best, width, height, data);
 }
 
-function orderByAxle(wheels, width, height) {
+// The chassis fills the middle of each axle. Along the sides, the space
+// between tires usually shows the ground. Sample strips just inside the
+// wheel quadrilateral so perspective and camera rotation move them with it.
+function bodySupport(a, b, c, d, width, height, data) {
+  let occupied = 0;
+  for (let i = 0; i < 11; i++) {
+    const t = 0.38 + i * 0.024;
+    const x = a.x + t * (b.x - a.x), y = a.y + t * (b.y - a.y);
+    const dx = d.x + t * (c.x - d.x) - x, dy = d.y + t * (c.y - d.y) - y;
+    for (let j = 0; j < 6; j++) {
+      const u = j * 0.03;
+      const index = 4 * (Math.floor((y + u * dy) * height) * width + Math.floor((x + u * dx) * width));
+      const r = data[index], g = data[index + 1], blue = data[index + 2];
+      if (r + 2 * g + blue < 340 || Math.max(r, g, blue) - Math.min(r, g, blue) > 48) occupied++;
+    }
+  }
+  return occupied / 66;
+}
+
+function orderByAxle(wheels, width, height, data) {
   const [a, b, c, d] = wheels;
   const rotated = [b, c, d, a];
+  const support = (a, b, c, d) => bodySupport(a, b, c, d, width, height, data);
+  const difference = support(a, b, c, d) + support(c, d, a, b) -
+    support(b, c, d, a) - support(d, a, b, c);
+  if (Math.abs(difference) > 0.22) return difference > 0 ? wheels : rotated;
+
   const rimOrder = [0, 1, 2, 3].sort((i, j) => wheels[j].rimArea - wheels[i].rimArea);
   const [first, second, third] = rimOrder;
   // Two clearly exposed outer rims on an adjacent edge identify the near side.
@@ -191,6 +217,11 @@ function quadrilateralScore([a, b, c, d]) {
   const area = (turns[0] + turns[2]) / 2;
   const sides = [distance(a, b), distance(b, c), distance(c, d), distance(d, a)];
   if (turns.some((turn) => turn < 0.065) || area < 0.2 || Math.min(...sides) < 0.22) return -Infinity;
+  // A nearly flat corner often comes from a mark on the hood between
+  // two tires when the other axle is outside the frame.
+  if (Math.min(...turns) < 0.32 * Math.max(...turns)) return -Infinity;
   const diagonalOffset = Math.hypot(a.x + c.x - b.x - d.x, a.y + c.y - b.y - d.y);
-  return area * 0.7 - diagonalOffset * 0.65;
+  // Prefer landmarks that span the crop over paint near the chassis center.
+  const centerOffset = Math.hypot(a.x + b.x + c.x + d.x - 2, a.y + b.y + c.y + d.y - 2);
+  return area * 1.2 - diagonalOffset * 0.85 - centerOffset * 0.45;
 }

@@ -8,7 +8,7 @@ const blend = (previous, current, response) => previous + (current - previous) *
 function alignWheels(points, previous) {
   let bestOffset = 0;
   let bestError = Infinity;
-  // The estimator can return a different starting corner while keeping cyclic order.
+  // Find the closest physical wheels first. Odd shifts also swap the axle pairs.
   for (let offset = 0; offset < points.length; offset++) {
     let error = 0;
     for (let index = 0; index < points.length; index++) {
@@ -20,7 +20,11 @@ function alignWheels(points, previous) {
       bestOffset = offset;
     }
   }
-  return { points: points.slice(bestOffset).concat(points.slice(0, bestOffset)), error: bestError };
+  return {
+    points: points.slice(bestOffset).concat(points.slice(0, bestOffset)),
+    error: bestError,
+    swapsAxles: bestOffset % 2 === 1,
+  };
 }
 
 export function createRoverOverlaySmoother() {
@@ -42,6 +46,7 @@ export function createRoverOverlaySmoother() {
         y: (y - rawBox.y) / rawBox.height,
       })) ?? null;
       let box = rawBox;
+      let pendingSwap = false;
       if (previous?.matched === matched && followsBox(rawBox, previous.rawBox)) {
         const last = motion ? projectBox(previous.box, motion, true) : previous.box;
         const response = responseToMotion(Math.max(
@@ -58,15 +63,19 @@ export function createRoverOverlaySmoother() {
           height: blend(last.height, rawBox.height, response),
         };
         if (localWheels && previous.wheels) {
-          const { points, error } = alignWheels(localWheels, previous.wheels);
+          const { points, error, swapsAxles } = alignWheels(localWheels, previous.wheels);
           const wheelResponse = responseToMotion(Math.sqrt(error / points.length));
           localWheels = points.map(({ x, y }, index) => ({
             x: blend(previous.wheels[index].x, x, wheelResponse),
             y: blend(previous.wheels[index].y, y, wheelResponse),
           }));
+          // Ignore one noisy estimate, but let two consecutive measurements
+          // correct a sideways skeleton without blending across different tires.
+          if (swapsAxles && previous.pendingSwap) localWheels.push(localWheels.shift());
+          else pendingSwap = swapsAxles;
         }
       }
-      previous = { matched, rawBox, box, wheels: localWheels };
+      previous = { matched, rawBox, box, wheels: localWheels, pendingSwap };
       if (box === rawBox) return { observation, wheels };
       return {
         observation: matched ? { ...observation, box } : { ...observation, candidates: [box] },

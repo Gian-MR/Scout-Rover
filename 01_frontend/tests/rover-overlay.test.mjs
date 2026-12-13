@@ -82,3 +82,20 @@ test("the clipped side stays on the border as the visible part of the car grows"
   assert.equal(observation.box.x + observation.box.width, 1);
   assert.ok(Math.abs(observation.box.width - returning.width) < 1e-6);
 });
+
+test("a persistent change of axle pairing corrects the skeleton without moving the wheel dots", () => {
+  const smooth = createRoverOverlaySmoother();
+  const sideways = [...wheels.slice(1), wheels[0]];
+  smooth.update(candidate(rover), sideways);
+  const axleIsHorizontal = (points) => Math.abs(points[0].y - points[1].y) < 1e-6;
+  const update = (points) => smooth.update(candidate(rover), points).wheels;
+  assert.equal(axleIsHorizontal(update(wheels)), false);
+  assert.equal(axleIsHorizontal(update(sideways)), false);
+  assert.equal(axleIsHorizontal(update(wheels)), false);
+  const fixed = update([...wheels.slice(2), ...wheels.slice(0, 2)]);
+  assert.equal(axleIsHorizontal(fixed), true);
+  assert.equal(axleIsHorizontal(update(wheels)), true);
+  for (const { x, y } of fixed) {
+    assert.ok(wheels.some((p) => Math.hypot(x - p.x, y - p.y) < 1e-6));
+  }
+});

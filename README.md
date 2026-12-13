@@ -4,7 +4,7 @@ Start the web app with `npm run dev`. Choose **Device camera**, open a video fil
 
 **YOLO MAE** uses Core ML for inference on Apple Silicon through the local Vite server. The camera status shows the active backend. Browser CPU inference is used if the native service is unavailable.
 
-**Rover skeleton** draws the estimated wheel positions. Turn on **Rover mask**, then click a detected RC car to lock it and see its silhouette. When Live depth is on, click the car in the original image on the left. Either toggle enables YOLO MAE automatically. Turning YOLO MAE off releases the lock and turns off both dependent features.
+**Rover skeleton** marks all four wheels and draws three lines along the body between the two axles. It checks the image between the tires to tell the axles apart from the sides, even when perspective shortens the wheelbase. The skeleton may disappear when a wheel is hidden. Turn on **Rover mask**, then click a detected RC car to lock it and see its silhouette. When Live depth is on, click the car in the original image on the left. Either toggle enables YOLO MAE automatically. Turning YOLO MAE off releases the lock and turns off both dependent features.
 
 During video playback the overlay follows measured movement between detections. When the rover leaves the frame, the outline disappears. The station looks for a matching return for up to 1.2 seconds. If the lock is lost or several cars could match, click the rover again. On smooth, light floors, video mask cleanup helps separate the tires and chassis from shadows.
 
@@ -30,6 +30,7 @@ For the Playwright checks, start `npm run dev` locally on Apple Silicon with Chr
 node 01_frontend/tests/rover-video.mjs "$HOME/Downloads"
 MASK_MODEL=edgesam node 01_frontend/tests/rover-video.mjs "$HOME/Downloads"
 node 01_frontend/tests/rover-segmentation.mjs "$HOME/Downloads"
+node 01_frontend/tests/rover-skeleton.mjs "$HOME/Downloads"
 ```
 
-The playback test selects the rover once per clip and checks the visible overlay through exits and returns. The segmentation test compares both models against the same hand-marked frames using fixed detector boxes and wheel prompts.
+The playback test selects the rover once per clip and checks the visible overlay through exits and returns. The segmentation test compares both models against the same hand-marked frames using fixed detector boxes and wheel prompts. The skeleton test estimates the wheels again on 30 selected crops. It counts missing skeletons and body lines more than 20° from the manually reviewed axis as misses.

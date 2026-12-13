@@ -48,3 +48,28 @@ test("a foreshortened near side is kept out of the axle pairs", () => {
   assert.notEqual(near(wheels[0]), near(wheels[1]));
   assert.notEqual(near(wheels[2]), near(wheels[3]));
 });
+
+test("the chassis identifies the axles when perspective makes the wheelbase look shorter", () => {
+  // Approximate the front-facing screenshot, then rotate the entire scene.
+  const width = 160, height = 160;
+  for (const angle of [0, Math.PI / 6, Math.PI / 2, -Math.PI / 4]) {
+    const data = new Uint8ClampedArray(width * height * 4);
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const across = (x - 80) * cos + (y - 80) * sin;
+      const along = (y - 80) * cos - (x - 80) * sin;
+      const tire = Math.abs(Math.abs(across) - (along < 0 ? 46 : 53)) < 9 &&
+        Math.abs(Math.abs(along) - 37) < 16;
+      const body = Math.abs(across) < 22 && Math.abs(along) < 48;
+      data.set(tire ? [24, 24, 24, 255] : body ? [35, 85, 185, 255] : [200, 192, 160, 255],
+        4 * (y * width + x));
+    }
+    const wheels = estimateWheelPoints({ data, width, height });
+    assert.equal(wheels?.length, 4);
+    for (const i of [0, 2]) {
+      const dx = wheels[i].x - wheels[i + 1].x;
+      const dy = wheels[i].y - wheels[i + 1].y;
+      assert.ok(Math.abs(dy * cos - dx * sin) < 0.04, "each axle joins left and right tires");
+    }
+  }
+});
