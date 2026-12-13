@@ -53,7 +53,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     draw();
   });
   const depth = bindLiveDepth(() => roverMask.depthFrame ?? getFrame(), (frame) => {
-    const { observation, wheels } = carTracking.overlay;
+    const { observation, wheels } = frame.roverOverlay ?? carTracking.overlay;
     const geometry = tagTelemetry.roverGeometry;
     const tag = detected;
     return (ctx, width, height) => {
@@ -109,7 +109,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
       loading: "Loading rover detector",
       searching: observation.candidates.length ? "Car detected · click your rover to lock" : searching,
       confirmed: "Rover locked · click again to release",
-      recovering: "Looking for rover near its last position",
+      recovering: "Looking for the selected rover",
       lost: "Rover lost · click your rover to re-lock",
       unavailable: "Rover detector unavailable",
     }[state];
@@ -118,7 +118,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     const message = backend ? `${description} · ${backend}` : description;
     carStatus.dataset.state = state;
     if (carStatus.textContent !== message) carStatus.textContent = message;
-    if (maskEnabled && !observation.box) roverMask.clear();
+    if (maskEnabled && !observation.box) roverMask.clear(state === "recovering");
     tagTelemetry.setRover(observation, getFrame(), performance.now());
     if (source !== "demo") renderTrackingStatus();
     depth.refreshImageOverlay();
@@ -127,6 +127,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
 
   carTracking = createCarTracking(updateCarStatus, {
     mask: roverMask,
+    redraw: draw,
     async loadDetector() {
       const { createRcCarDetector } = await import("../../../../vision/yolo/inference/rc-car-detector.js");
       return createRcCarDetector();
@@ -397,7 +398,7 @@ export function drawCameraOverlays(ctx, width, height) {
   if (!frame) return;
   if (carTracking) {
     const { observation, wheels } = carTracking.overlay;
-    roverMask.draw(ctx, frame, width, height, observation.box);
+    roverMask.draw(ctx, frame, width, height, observation.box, false, carTracking.position);
     drawRoverTrack(ctx, observation, tagTelemetry.roverGeometry, frame, width, height, wheels);
   }
   drawTag(ctx, detected, frame, width, height);

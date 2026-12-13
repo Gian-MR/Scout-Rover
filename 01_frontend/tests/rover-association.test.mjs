@@ -77,3 +77,125 @@ test("a late return stays unselected and stale results cannot revive a lock", ()
   assert.deepEqual(association.observation.candidates, []);
   assert.equal(association.update([rover], 0).state, "searching");
 });
+
+// Bottom-edge exit and return in IMG_1866. The camera pans while the rover is out of view.
+const exiting = { x: 0.458, y: 0.757, width: 0.223, height: 0.243, confidence: 0.32 };
+const entering = { x: 0.091, y: 0.758, width: 0.225, height: 0.242, confidence: 0.83 };
+const returned = { x: 0.084, y: 0.712, width: 0.228, height: 0.283, confidence: 0.86 };
+const verified = { resembles: () => true };
+
+function afterExit(others = []) {
+  const tracker = createRoverAssociation();
+  tracker.update([exiting, ...others], 0);
+  tracker.select(0);
+  tracker.update([], 100);
+  return tracker;
+}
+
+test("a displaced return needs visual evidence and a second consistent detection on the exit edge", () => {
+  const tracker = afterExit();
+  assert.equal(tracker.update([entering], 660, verified).state, "recovering");
+  assert.equal(tracker.update([returned], 700, verified).box, returned);
+  assert.equal(tracker.update([returned], 730).state, "confirmed");
+});
+
+test("a different edge, poor visual match, competing rover or expired return cannot steal the lock", () => {
+  const wrongEdge = { ...entering, y: 0 };
+  const small = { ...entering, width: 0.05 };
+  const weak = { ...entering, confidence: 0.12 };
+  for (const boxes of [[wrongEdge], [small], [weak], [entering, { ...entering, x: 0.77 }]]) {
+    const tracker = afterExit();
+    tracker.update(boxes, 610, verified);
+    assert.equal(tracker.update(boxes, 670, verified).box, null);
+  }
+  for (const evidence of [{}, { resembles: () => false }]) {
+    const tracker = afterExit();
+    tracker.update([entering], 610, evidence);
+    assert.equal(tracker.update([returned], 670, evidence).box, null);
+  }
+  const distracted = afterExit([entering]);
+  distracted.update([entering], 610, verified);
+  assert.equal(distracted.update([returned], 670, verified).box, null);
+  const expired = afterExit();
+  expired.update([entering], 1160, verified);
+  assert.equal(expired.update([returned], 1200, verified).state, "lost");
+});
+
+test("a visual match bridges short detector gaps without extending the last detector timestamp", () => {
+  const tracker = createRoverAssociation();
+  tracker.update([rover], 0);
+  tracker.select(0);
+  const tracked = { x: 0.23, y: 0.21, width: 0.3, height: 0.2 };
+  assert.equal(tracker.update([], 60, { tracked }).box, tracked);
+  assert.equal(tracker.update([], 150, { tracked }).box, tracked);
+  assert.equal(tracker.update([], 350, { tracked }).state, "recovering");
+  assert.equal(tracker.update([], 380, { tracked }).box, null);
+  assert.equal(tracker.expire(1200).state, "lost");
+});
+
+test("measured motion can follow a fast pan but does not bypass ambiguity, selection or release", () => {
+  const tracker = createRoverAssociation();
+  const moved = { ...rover, x: 0.48 };
+  const tracked = { x: 0.47, y: 0.2, width: 0.3, height: 0.2 };
+  assert.equal(tracker.update([rover], 0, { tracked }).box, null);
+  tracker.select(0);
+  assert.equal(tracker.update([moved], 100, { tracked }).box, moved);
+  tracker.deselect();
+  assert.equal(tracker.update([], 150, { tracked }).box, null);
+  tracker.update([rover], 200);
+  tracker.select(0);
+  assert.equal(tracker.update([moved, rover], 290, { tracked }).state, "lost");
+});
+
+test("a projected box cannot keep the lock alive beyond a frame edge", () => {
+  const tracker = createRoverAssociation();
+  tracker.update([exiting], 0);
+  tracker.select(0);
+  const tracked = { ...exiting, y: 0.86 };
+  assert.equal(tracker.update([], 40, { tracked }).box, null);
+});
+
+test("a one-frame split across the two axles can use a verified whole-car track", () => {
+  const car = { x: 0.568, y: 0.260, width: 0.293, height: 0.526, confidence: 0.917 };
+  const halves = [
+    { x: 0.623, y: 0.445, width: 0.284, height: 0.34, confidence: 0.927 },
+    { x: 0.620, y: 0.249, width: 0.279, height: 0.341, confidence: 0.539 },
+  ];
+  const tracked = { x: 0.618, y: 0.25, width: 0.293, height: 0.526 };
+  const tracker = createRoverAssociation();
+  tracker.update([car], 0);
+  tracker.select(0);
+  assert.deepEqual(tracker.update(halves, 50, { tracked }), { state: "confirmed", box: tracked, candidates: [] });
+  const whole = { ...car, x: 0.66 };
+  assert.equal(tracker.update([whole], 100).box, whole);
+  assert.equal(tracker.update([whole, { ...whole, x: 0.62 }], 150, { tracked }).state, "lost");
+});
+
+test("the visible width can more than double as a clipped rover comes back into view", () => {
+  const sliver = { x: 0.92, y: 0.06, width: 0.08, height: 0.61, confidence: 0.56 };
+  const partial = { x: 0.83, y: 0.05, width: 0.17, height: 0.66, confidence: 0.87 };
+  const back = { x: 0.69, y: 0.15, width: 0.31, height: 0.57, confidence: 0.94 };
+  const tracker = createRoverAssociation();
+  tracker.update([sliver], 0);
+  tracker.select(0);
+  assert.equal(tracker.update([partial], 85).box, partial);
+  assert.equal(tracker.update([back], 156).box, back);
+  tracker.reset();
+  tracker.update([sliver], 0);
+  tracker.select(0);
+  assert.equal(tracker.update([{ ...partial, x: 0.74 }], 85).box, null);
+  assert.equal(tracker.update([partial], 450).box, null);
+});
+
+test("a visual match may touch the border, but releasing it only offers real detections", () => {
+  const tracker = createRoverAssociation();
+  const clipped = { ...rover, x: 0 };
+  tracker.update([clipped, other], 0);
+  tracker.select(0);
+  const tracked = { x: -0.008, y: clipped.y, width: clipped.width, height: clipped.height };
+  assert.equal(tracker.update([other], 40, { tracked }).box, tracked);
+  tracker.deselect();
+  assert.deepEqual(tracker.observation, { state: "searching", box: null, candidates: [other] });
+  assert.equal(tracker.select(1), false);
+  assert.equal(tracker.update([clipped], 75).box, null);
+});

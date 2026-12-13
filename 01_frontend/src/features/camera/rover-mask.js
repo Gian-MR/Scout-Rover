@@ -1,15 +1,39 @@
 import { followsBox } from "../../../../vision/rover-tracking/rover-association.js";
+import {
+  motionBetween, projectBox, registerSilhouette, resemblesRover,
+} from "../../../../vision/rover-tracking/rover-motion.js";
 import { frameFit } from "./video-frame.js";
 
 const interval = 0;
 const maxAge = 800;
+const maxLiveAge = 250;
 const maxMaskEdge = 256;
 const models = {
   mobilesam: { name: "MobileSAM", endpoint: "/api/vision/mask" },
   edgesam: { name: "EdgeSAM-3x", endpoint: "/api/vision/mask-edgesam" },
 };
 
-function cropFrame(frame, box) {
+export function liveMaskCrop({ crop, box, frame }, current, position, age) {
+  if (age > maxLiveAge) return null;
+  const motion = motionBetween(frame.position, position);
+  const projected = motion ? projectBox(box, motion) : box;
+  if (!followsBox(current, projected)) return null;
+  // Permit a short, box-based fallback for clipping, but never carry the last
+  // outline across an exit just because YOLO has yet to deliver the empty frame.
+  const previous = frame.position?.image;
+  const currentImage = position?.image;
+  if (!motion && (age > 125 || (previous && currentImage &&
+      !resemblesRover(previous, box, currentImage, current)))) return null;
+  const nearlyWhole = projected.width * projected.height >= box.width * box.height * 0.90;
+  const fit = motion && previous && currentImage && nearlyWhole
+    ? registerSilhouette(previous, currentImage, box, motion) : motion;
+  const dx = fit?.x ?? current.x - box.x + (current.width - box.width) / 2;
+  const dy = fit?.y ?? current.y - box.y + (current.height - box.height) / 2;
+  return { x: crop.x + dx, y: crop.y + dy, width: crop.width, height: crop.height,
+    angle: fit?.angle, scale: fit?.scale };
+}
+
+export function prepareRoverCrop(frame, box, wheels) {
   const width = box.width * frame.width;
   const height = box.height * frame.height;
   const size = Math.max(width, height) * 1.35;
@@ -22,8 +46,14 @@ function cropFrame(frame, box) {
   pixels.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
   pixels.drawImage(frame.drawable, 0, 0);
   const prompt = [(size - width) / 2, (size - height) / 2, (size + width) / 2, (size + height) / 2]
-    .map((value) => value / size).join(",");
-  return { input, prompt, x: x / frame.width, y: y / frame.height, width: size / frame.width, height: size / frame.height };
+    .map((value) => value / size);
+  const crop = { x: x / frame.width, y: y / frame.height, width: size / frame.width, height: size / frame.height };
+  const headers = { "X-Rover-Box": prompt.join(",") };
+  if (wheels?.length) {
+    const points = wheels.flatMap(({ x, y }) => [(x - crop.x) / crop.width, (y - crop.y) / crop.height]);
+    headers["X-Rover-Wheels"] = points.map((value) => Math.min(1, Math.max(0, value))).join(",");
+  }
+  return { input, prompt, headers, crop };
 }
 
 function outline(values, width, height) {
@@ -63,12 +93,13 @@ export function createRoverMask(status, getSource, onChange) {
     if (status.textContent !== description) status.textContent = description;
   }
 
-  function clear() {
+  function clear(recovering = false) {
     const hadFrame = pending || result || snapshot;
     pending?.abort.abort();
     pending = result = snapshot = null;
     lastSampleAt = -Infinity;
-    report(unavailable ? "rover mask unavailable · toggle to retry" : "lock onto a car");
+    report(unavailable ? "rover mask unavailable · toggle to retry"
+      : recovering ? "waiting for the rover to return" : "lock onto a car");
     if (hadFrame) onChange();
   }
 
@@ -78,6 +109,7 @@ export function createRoverMask(status, getSource, onChange) {
 
   return {
     canSample,
+    get canCapture() { return enabled && !unavailable; },
     clear,
     setModel(value) {
       if (model === value) return;
@@ -104,13 +136,8 @@ export function createRoverMask(status, getSource, onChange) {
       if (!frame.still) snapshot = { ...frame, maskSnapshot: true };
       report(ready ? "Core ML" : "starting Core ML");
       try {
-        const crop = cropFrame(frame, box);
-        const headers = { "X-Rover-Box": crop.prompt };
-        if (wheels?.length) {
-          const points = wheels.flatMap(({ x, y }) => [(x - crop.x) / crop.width, (y - crop.y) / crop.height]);
-          headers["X-Rover-Wheels"] = points.map((value) => Math.min(1, Math.max(0, value))).join(",");
-        }
-        const body = await new Promise((resolve) => crop.input.toBlob(resolve, "image/jpeg", 0.92));
+        const { input, headers, crop } = prepareRoverCrop(frame, box, wheels);
+        const body = await new Promise((resolve) => input.toBlob(resolve, "image/jpeg", 0.92));
         if (pending !== job) return;
         if (!body) throw new Error("Rover crop could not be encoded");
         const signal = AbortSignal.any([job.abort.signal, AbortSignal.timeout(ready ? 12000 : 240000)]);
@@ -151,22 +178,30 @@ export function createRoverMask(status, getSource, onChange) {
         if (pending === job) pending = null;
       }
     },
-    draw(ctx, frame, width, height, box, exact = false) {
+    draw(ctx, frame, width, height, box, exact = false, position = null) {
       if (!result?.canvas || !box || !frame) return;
+      let crop = result.crop;
       if (frame.still || exact) {
         if (result.frame.key !== frame.key) return;
-      } else if (performance.now() - result.sampledAt > maxAge || !followsBox(box, result.box)) {
-        return;
+      } else {
+        crop = liveMaskCrop(result, box, position, performance.now() - result.sampledAt);
+        if (!crop) return;
       }
       const viewport = frameFit(frame, width, height);
       if (!viewport) return;
-      const crop = result.crop;
       ctx.save();
       ctx.beginPath();
       ctx.rect(viewport.left, viewport.top, viewport.width, viewport.height);
       ctx.clip();
-      ctx.drawImage(result.canvas, viewport.left + crop.x * viewport.width,
-        viewport.top + crop.y * viewport.height, crop.width * viewport.width, crop.height * viewport.height);
+      const x = viewport.left + crop.x * viewport.width, y = viewport.top + crop.y * viewport.height;
+      const w = crop.width * viewport.width, h = crop.height * viewport.height;
+      if (crop.scale) {
+        ctx.translate(x + w / 2, y + h / 2);
+        ctx.rotate(crop.angle);
+        ctx.scale(crop.scale, crop.scale);
+        ctx.translate(-x - w / 2, -y - h / 2);
+      }
+      ctx.drawImage(result.canvas, x, y, w, h);
       ctx.restore();
     },
   };

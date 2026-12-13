@@ -1,4 +1,5 @@
 import { followsBox } from "./rover-association.js";
+import { projectBox } from "./rover-motion.js";
 
 // Small changes get damped. Large changes catch up without another model update.
 const responseToMotion = (movement) => Math.min(1, 0.28 + movement * 3);
@@ -28,7 +29,7 @@ export function createRoverOverlaySmoother() {
     reset() {
       previous = null;
     },
-    update(observation, wheels) {
+    update(observation, wheels, motion) {
       const matched = Boolean(observation.box);
       const rawBox = observation.box ?? (observation.candidates.length === 1 ? observation.candidates[0] : null);
       if (!rawBox) {
@@ -42,7 +43,7 @@ export function createRoverOverlaySmoother() {
       })) ?? null;
       let box = rawBox;
       if (previous?.matched === matched && followsBox(rawBox, previous.rawBox)) {
-        const last = previous.box;
+        const last = motion ? projectBox(previous.box, motion, true) : previous.box;
         const response = responseToMotion(Math.max(
           Math.abs(rawBox.x - last.x) / rawBox.width,
           Math.abs(rawBox.y - last.y) / rawBox.height,

@@ -63,3 +63,22 @@ test("ambiguity, tracking loss and explicit reset clear smoothing history", () =
   smooth.reset();
   assert.equal(smooth.update(candidate(rover), null).observation.candidates[0], rover);
 });
+
+test("measured motion moves the smoothing baseline with the car", () => {
+  const smooth = createRoverOverlaySmoother();
+  smooth.update(tracked(rover), wheels);
+  const shifted = { ...rover, x: rover.x + 0.03 };
+  const result = smooth.update(tracked(shifted), moveWheels(0.03), { x: 0.03, y: 0 });
+  assert.equal(result.observation.box.x, shifted.x);
+  assert.ok(Math.abs(result.wheels[0].x - wheels[0].x - 0.03) < 1e-9);
+});
+
+test("the clipped side stays on the border as the visible part of the car grows", () => {
+  const smooth = createRoverOverlaySmoother();
+  const sliver = { ...rover, x: 0.90, width: 0.10 };
+  const returning = { ...rover, x: 0.85, width: 0.15 };
+  smooth.update(tracked(sliver), null);
+  const { observation } = smooth.update(tracked(returning), null, { x: -0.05, y: 0 });
+  assert.equal(observation.box.x + observation.box.width, 1);
+  assert.ok(Math.abs(observation.box.width - returning.width) < 1e-6);
+});
