@@ -5,12 +5,31 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
 const directory = process.argv[2];
-assert.ok(directory, 'Pass the folder containing the three MOVs and the "RC cars" photo directory');
+assert.ok(directory, 'Pass the folder containing the MOVs and the "RC cars" photo directory');
 const labels = JSON.parse(await readFile(new URL("./fixtures/rover-heading.json", import.meta.url)));
 const crops = JSON.parse(await readFile(new URL("./fixtures/rover-video.json", import.meta.url)));
 const vision = "/@fs" + fileURLToPath(new URL("../../vision/", import.meta.url));
 const output = resolve("test-results/rover-heading");
 await mkdir(output, { recursive: true });
+
+function trackingMetrics(frames, rows, fps) {
+  const visible = rows.filter((r) => r.truth != null);
+  const axisError = (r) => Math.abs((r.axis - r.truth + 450) % 180 - 90);
+  let gap = 0, longestGap = 0;
+  for (const frame of frames) {
+    gap = frame.state === "confirmed" ? 0 : gap + 1;
+    longestGap = Math.max(longestGap, gap);
+  }
+  return {
+    samples: frames.length,
+    locked: frames.filter((f) => f.state === "confirmed").length,
+    longestGapSeconds: longestGap / fps,
+    skeleton: frames.filter((f) => f.state === "confirmed" && f.axis != null).length,
+    arrows: frames.filter((f) => f.state === "confirmed" && f.heading != null).length,
+    scorable: visible.length,
+    aligned: visible.filter((r) => r.axis != null && axisError(r) <= 20).length,
+  };
+}
 
 // Rear and front are manually marked axle centers in normalized image coordinates.
 // Partial views may have an extrapolated center just outside the frame.
@@ -50,7 +69,7 @@ try {
   for (const group of groups) {
     const photos = group === "photos";
     const targets = labels[group];
-    assert.ok(targets, "Choose 1862, 1863, 1866 or photos");
+    assert.ok(targets, "Choose " + Object.keys(labels).join(", "));
     const files = photos ? [...new Set(targets.map((row) => row.file))].map((file) => resolve(directory, "RC cars", file))
       : [resolve(directory, `IMG_${group}.MOV`)];
     await input.setInputFiles(files);
@@ -72,7 +91,7 @@ try {
         clock: { now: () => now }, mask: { clear() {}, canSample: () => false }, redraw() {},
         loadDetector: async () => ({
           get backend() { return detector.backend; },
-          async detect(frame) { return detections = await detector.detect(frame); },
+          async detect(...args) { return detections = await detector.detect(...args); },
         }),
       });
       const center = (target) => ({
@@ -127,7 +146,7 @@ try {
           if (!box || Math.abs(x - box.x - box.width / 2) > box.width * 0.65 ||
               Math.abs(y - box.y - box.height / 2) > box.height * 0.65) {
             row.reason = detections.length ? "no matching lock" : "no detection";
-            row.wing = row.heading = null;
+            row.axis = row.wing = row.heading = null;
           } else if (!wheels) row.reason = "no skeleton";
           else if (row.heading == null) row.reason = "uncertain";
           const crop = crops.find((c) => Math.abs(c.time - media.key) < 0.00001);
@@ -193,9 +212,14 @@ try {
     const summary = photos ? ["yellow", "orange", "truck", "all"].map((car) =>
       summarize(car, rows.filter((r) => car === "all" || r.car === car), "heading")) : [
       summarize(group, rows, "wing"), summarize(group, rows, "heading"),
-      summarize(group, rows.filter((r) => "crop" in r), "crop"),
     ];
-    await writeFile(resolve(output, group + ".json"), JSON.stringify({ backend, fps: photos ? null : fps, summary, times, rows, frames }, null, 2));
+    const fixed = rows.filter((r) => "crop" in r);
+    if (fixed.length) summary.push(summarize(group, fixed, "crop"));
+    const tracking = photos ? null : trackingMetrics(frames, rows, fps);
+    if (tracking) console.log(group, "tracking", tracking);
+    await writeFile(resolve(output, group + ".json"), JSON.stringify({
+      backend, fps: photos ? null : fps, summary, tracking, times, rows, frames,
+    }, null, 2));
     gallery.push({ group, rows, summary });
     for (const r of rows.filter((r) => r.truth != null)) {
       const error = r.heading == null ? null : Math.abs((r.heading - r.truth + 540) % 360 - 180);
@@ -203,6 +227,11 @@ try {
     }
     const score = photos ? summary.at(-1) : summary.find((s) => s.field === "heading");
     const answered = score.correct + score.wrong;
+    if (group === "1869" && (tracking.locked < tracking.samples * 0.99 ||
+        tracking.aligned < tracking.scorable * 0.9 || score.within20 < score.total * 0.9)) {
+      console.error(group, "failed the continuous tracking or skeleton regression check");
+      process.exitCode = 1;
+    }
     if (score.correct < answered * 0.95 || answered < score.total * (photos ? 0.6 : 0.85) ||
         rows.some((r) => r.truth == null && r.heading != null)) {
       console.error(group, "failed the heading regression check");

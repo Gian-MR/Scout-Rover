@@ -7,13 +7,16 @@ import { frameFit } from "../src/features/camera/video-frame.js";
 // Use the original, locally supplied MOVs so decoding, orientation, timing,
 // real inference and the visible overlay are all exercised together.
 const directory = process.argv[2];
-assert.ok(directory, "Pass the directory containing IMG_1862.MOV, IMG_1863.MOV and IMG_1866.MOV");
+assert.ok(directory, "Pass the directory containing the original MOV files");
 const references = JSON.parse(await readFile(new URL("./fixtures/rover-video.json", import.meta.url)));
+const headings = JSON.parse(await readFile(new URL("./fixtures/rover-heading.json", import.meta.url)));
 const clips = [
   { id: 1866, x: 0.77, y: 0.65, exits: [[1.12, 1.32], [6.6, 6.83]], returns: [[1.65, 2.4], [7.25, 8.1]] },
-  { id: 1862, x: 0.45, y: 0.48, returns: [[10.35, 11.1], [14.9, 15.6]] },
+  { id: 1862, x: 0.45, y: 0.48, portrait: true, returns: [[10.35, 11.1], [14.9, 15.6]] },
   { id: 1863, x: 0.52, y: 0.52, returns: [[18.25, 19.25]] },
-];
+  { id: 1869, x: 0.49, y: 0.46, portrait: true, endViews: [[8, 11.5], [16, 19.25], [30.5, 31.5]] },
+].filter(({ id }) => process.argv.length === 3 || process.argv.slice(3).includes(String(id)));
+assert.ok(clips.length, "Choose a clip number, e.g. 1869");
 const model = process.env.MASK_MODEL || "mobilesam";
 assert.ok(["mobilesam", "edgesam"].includes(model), "Set MASK_MODEL to mobilesam or edgesam");
 const file = (clip) => resolve(directory, `IMG_${clip.id}.MOV`);
@@ -63,7 +66,7 @@ try {
     });
     await expect(status).toContainText("Car detected");
     const frame = await video.evaluate((v) => ({ width: v.videoWidth, height: v.videoHeight }));
-    assert.equal(frame.height > frame.width, clip.id === 1862);
+    assert.equal(frame.height > frame.width, Boolean(clip.portrait));
     const bounds = await page.locator("#screen").boundingBox();
     const fit = frameFit(frame, bounds.width, bounds.height);
     await page.mouse.click(bounds.x + fit.left + clip.x * fit.width, bounds.y + fit.top + clip.y * fit.height);
@@ -83,8 +86,10 @@ try {
           ctx.clearRect(0, 0, probe.width, probe.height);
           ctx.drawImage(overlay, 0, 0, probe.width, probe.height);
           const { data } = ctx.getImageData(0, 0, probe.width, probe.height);
-          let gold = 0, left = probe.width, right = 0, top = probe.height, bottom = 0;
+          let gold = 0, blue = 0, left = probe.width, right = 0, top = probe.height, bottom = 0;
           for (let i = 0; i < data.length; i += 4) {
+            if (Math.abs(data[i] - 139) < 12 && Math.abs(data[i + 1] - 220) < 12 &&
+                data[i + 2] > 240 && data[i + 3] > 60) blue++;
             if (data[i] <= 240 || Math.abs(data[i + 1] - 205) >= 12 ||
                 Math.abs(data[i + 2] - 107) >= 12 || data[i + 3] <= 60) continue;
             gold++;
@@ -95,7 +100,7 @@ try {
             bottom = Math.max(bottom, y);
           }
           samples.push({
-            t, state: status.dataset.state, outline: gold > 3,
+            t, state: status.dataset.state, outline: gold > 3, skeleton: blue > 3,
             x: (left + right + 1) / 2, y: (top + bottom + 1) / 2,
           });
         }
@@ -118,6 +123,23 @@ try {
     // accounting for letterboxing. Never count a missing outline as aligned.
     const viewport = frameFit(frame, probe.width, probe.height);
     const targets = references.filter((r) => r.clip === clip.id && r.time > 0.8);
+    // The continuous pass has hand-marked axles instead of detector boxes.
+    // Center the position tolerance on their midpoint in image pixels.
+    if (clip.endViews) {
+      for (const { time, front, rear } of headings[clip.id]) {
+        if (time <= 0.8) continue;
+        const length = Math.hypot((front[0] - rear[0]) * frame.width, (front[1] - rear[1]) * frame.height);
+        const w = 1.5 * length / frame.width, h = 1.5 * length / frame.height;
+        targets.push({ time, box: [(front[0] + rear[0] - w) / 2, (front[1] + rear[1] - h) / 2, w, h] });
+      }
+      assert.ok(locked.length >= 0.98 * samples.length, label + " lost a continuously visible car");
+      for (const window of clip.endViews) {
+        const views = during(window);
+        const visible = views.filter((s) => s.state === "confirmed" && s.skeleton);
+        console.log(`${label} · ${window.join("–")} s · ${visible.length}/${views.length} with locked skeleton`);
+        assert.ok(views.length && visible.length >= 0.85 * views.length, label + " missing end-on skeleton");
+      }
+    }
     const aligned = targets.filter(({ time, box: [x, y, w, h] }) =>
       outlined.some((s) => Math.abs(time - s.t) < 0.065 &&
         Math.abs((s.x - viewport.left) / viewport.width - x - w / 2) < 0.35 * w &&
@@ -132,7 +154,7 @@ try {
       assert.ok(absent.length && absent.every((s) => s.state === "recovering" && !s.outline),
         `${label} stale lock or mask at ${window.join("–")} s`);
     }
-    for (const window of clip.returns) {
+    for (const window of clip.returns ?? []) {
       assert.ok(during(window).some((s) => s.state === "confirmed" && s.outline),
         `${label} failed to restore the outline at ${window.join("–")} s`);
     }

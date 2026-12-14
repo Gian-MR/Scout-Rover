@@ -1,5 +1,7 @@
 # Camera-only rover heading results
 
+This report records the original three-clip benchmark. See the [fourth clip comparison](rover-tracking-1869.md) for the subsequent tracking changes and regression results.
+
 The final tracker pointed to the correct end at **133 of 143 scorable video timestamps** and **17 of 24 car appearances in 22 photos**. It withheld the other arrows. The three videos show the same yellow buggy. The photos reveal the largest limitation for other cars. The black truck got an arrow in only one of six views.
 
 ## Final replay
