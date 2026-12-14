@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  createRoverMotion, estimateTranslation, motionBetween, registerSilhouette, resemblesRover,
+  createRoverMotion, estimateTranslation, motionBetween, registerSilhouette, resemblesRover, trackWheelPoints,
 } from "../../vision/rover-tracking/rover-motion.js";
 
 function scene(w, h, dx, dy, color = [240, 230, 15]) {
@@ -106,4 +106,28 @@ test("a car moving past a frame edge can still be matched by its visible interio
     assert.ok(Math.abs(shift.x * w - x) <= 1);
     assert.ok(Math.abs(shift.y * h - y) <= 1);
   }
+});
+
+test("only matching motion on all four tires can bridge a brief lost or distorted wheel fit", () => {
+  const width = 240, height = 135;
+  const position = (dx, dy) => ({
+    origin: 1, image: scene(width, height, dx, dy), x: dx / width, y: dy / height,
+  });
+  const points = [[36, 37], [83, 37], [83, 73], [36, 73]].map(([x, y]) => ({ x: x / width, y: y / height }));
+  const reference = { points, time: 0, position: position(0, 0) };
+  const sample = { time: 100, position: position(3, 2) };
+  const box = region(width, height, 3, 2);
+  const expected = points.map(({ x, y }) => ({ x: x + 3 / width, y: y + 2 / height }));
+  const wrong = [{ x: 0.8, y: 0.15 }, ...expected.slice(1)];
+  assert.deepEqual(trackWheelPoints(reference, sample, box, null), expected);
+  assert.deepEqual(trackWheelPoints(reference, sample, box, wrong), expected);
+  assert.equal(trackWheelPoints(reference, sample, box, expected), null);
+  assert.equal(trackWheelPoints(reference, { ...sample, time: 201 }, box, null), null);
+  const broken = { ...sample, position: { ...sample.position, origin: 2 } };
+  assert.equal(trackWheelPoints(reference, broken, box, null), null);
+  // Removing one tire breaks the match even when body motion still agrees.
+  for (let y = 30; y < 50; y++) {
+    sample.position.image.data.fill(192, 4 * (y * width + 30), 4 * (y * width + 47));
+  }
+  assert.equal(trackWheelPoints(reference, sample, box, null), null);
 });

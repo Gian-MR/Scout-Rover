@@ -1,6 +1,6 @@
 import { containsPoint, createRoverAssociation } from "../../../../vision/rover-tracking/rover-association.js";
 import { createRoverOverlaySmoother } from "../../../../vision/rover-tracking/rover-overlay.js";
-import { createRoverMotion, motionBetween, projectBox } from "../../../../vision/rover-tracking/rover-motion.js";
+import { createRoverMotion, motionBetween, projectBox, trackWheelPoints } from "../../../../vision/rover-tracking/rover-motion.js";
 import { createWheelEstimator } from "../../../../vision/rover-tracking/rover-wheels.js";
 import { alignHeading, createHeadingTracker, createWingDetector } from "../../../../vision/rover-tracking/rover-heading.js";
 
@@ -72,9 +72,20 @@ export function createCarTracking(onChange, {
     }
   }
 
-  function estimateSkeleton(box) {
+  function estimateSkeleton(box, sample = null) {
     const points = estimateWheels(frame, box);
-    return { box, points, measured: points ? detectWing(frame, box, points) : null };
+    const measured = points ? detectWing(frame, box, points) : null;
+    // A fresh four-wheel fit supported by a wing takes priority, especially
+    // as the full car comes back into view after a clipped observation.
+    if (sample && measured === null) {
+      const reference = wheelOverlay?.reference;
+      const tracked = trackWheelPoints(reference, sample, box, points);
+      if (tracked) return { box, points: tracked, measured: null, reference };
+    }
+    return {
+      box, points, measured,
+      reference: points && sample ? { points, position: sample.position, time: sample.time } : null,
+    };
   }
 
   function updateOverlay(observation, position = overlayPosition, sampledAt = null) {
@@ -252,16 +263,21 @@ export function createCarTracking(onChange, {
         context.drawImage(maskFrame?.drawable ?? media.drawable, 0, 0, width, height);
         lastSampleAt = sampledAt;
         lastSampleKey = media.key;
-        const boxes = await detector.detect(frame, inFlight.signal);
+        const evidence = motion.evidence(sample);
+        const { box: locked, candidates } = association.observation;
+        // Never propagate a focus across recovery, source changes or photos.
+        const preview = state === "searching" && candidates.length === 1 ? candidates[0] : null;
+        const focus = still ? null : locked ? evidence.tracked ?? locked : preview;
+        const boxes = await detector.detect(frame, inFlight.signal, focus);
         if (generation !== sampledGeneration) return;
         if (!still) association.expire(clock.now());
-        const observation = association.update(boxes, sampledAt, motion.evidence(sample));
+        const observation = association.update(boxes, sampledAt, evidence);
         const detected = observation.box && boxes.includes(observation.box);
         if (sample && detected) motion.confirm(sample, observation.box);
         if (observation.state === "lost") motion.reset();
         stillFrame = still ? media : null;
         const box = observation.box ?? (observation.state === "recovering" ? null : bestCandidate(observation.candidates));
-        wheelOverlay = skeletonEnabled && box ? estimateSkeleton(box) : null;
+        wheelOverlay = skeletonEnabled && box ? estimateSkeleton(box, detected ? sample : null) : null;
         const heading = updateOverlay(observation, sample?.position ?? null, sampledAt);
         if (maskFrame && detected) {
           maskFrame.roverOverlay = { observation, wheels: wheelOverlay?.points ?? null, heading };

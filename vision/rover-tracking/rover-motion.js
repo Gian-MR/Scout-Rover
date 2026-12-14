@@ -114,6 +114,36 @@ export function motionBetween(from, to) {
   return { x: to.x - from.x, y: to.y - from.y };
 }
 
+// Bridge a missed wheel fit only while all four tire patches independently
+// follow the car. Always start from a measured skeleton, never a projection.
+export function trackWheelPoints(reference, sample, box, measured) {
+  if (!reference || sample.time <= reference.time || sample.time - reference.time > 200) return null;
+  const shift = motionBetween(reference.position, sample.position);
+  if (!shift) return null;
+  const before = reference.position.image, after = sample.position.image;
+  const { width, height } = after;
+  const size = Math.max(box.width * width, box.height * height);
+  const distance = (x, y) => Math.hypot(x * width, y * height);
+  // A normal fit takes precedence. Only investigate an abrupt jump, such
+  // as a wheel switching to a dark object outside the chassis.
+  if (measured && reference.points.every((p) => measured.some((q) =>
+    distance(q.x - p.x - shift.x, q.y - p.y - shift.y) < 0.18 * size))) return null;
+
+  const radius = Math.max(6, 0.15 * size);
+  const tracked = [];
+  for (const point of reference.points) {
+    const delta = estimateTranslation(before, after, {
+      x: point.x - radius / width, y: point.y - radius / height,
+      width: 2 * radius / width, height: 2 * radius / height,
+    });
+    if (!delta || distance(delta.x - shift.x, delta.y - shift.y) > 0.08 * size) return null;
+    const x = point.x + delta.x, y = point.y + delta.y;
+    if (x < box.x || x > box.x + box.width || y < box.y || y > box.y + box.height) return null;
+    tracked.push({ x, y });
+  }
+  return tracked;
+}
+
 // Only the part inside the image can be compared to a detection. For a live
 // box, keep a clipped end on the border until YOLO measures that end again.
 // A captured mask, in contrast, can only contain pixels that were visible.
