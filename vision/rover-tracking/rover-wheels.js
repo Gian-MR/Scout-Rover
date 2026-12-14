@@ -137,9 +137,35 @@ function bodySupport(a, b, c, d, width, height, data) {
   return occupied / 66;
 }
 
+// Viewed end-on, the wheelbase can project to half the length of an
+// axle. Tire tread still runs along the body. Compare the spread of each
+// dark component along both possible body axes in crop pixels.
+function treadDirection(wheels, width, height) {
+  function direction(a, b, c, d) {
+    const x = (a.x + b.x - c.x - d.x) * width;
+    const y = (a.y + b.y - c.y - d.y) * height;
+    const length = Math.hypot(x, y);
+    return { x: x / length, y: y / length };
+  }
+  const [a, b, c, d] = wheels;
+  const first = direction(a, b, c, d), second = direction(b, c, d, a);
+  if (Math.abs(first.x * second.x + first.y * second.y) > 0.5) return 0;
+  let votes = 0;
+  for (const { xx, xy, yy, rimArea } of wheels) {
+    if (rimArea) continue;
+    const spread = ({ x, y }) => x * x * xx + 2 * x * y * xy + y * y * yy;
+    const difference = spread(first) - spread(second);
+    // Round wheels and weakly elongated blobs give no useful direction.
+    if (Math.abs(difference) > 0.35 * (xx + yy)) votes += Math.sign(difference);
+  }
+  return Math.abs(votes) >= 3 ? Math.sign(votes) : 0;
+}
+
 function orderByAxle(wheels, width, height, data) {
   const [a, b, c, d] = wheels;
   const rotated = [b, c, d, a];
+  const tread = treadDirection(wheels, width, height);
+  if (tread) return tread > 0 ? wheels : rotated;
   const support = (a, b, c, d) => bodySupport(a, b, c, d, width, height, data);
   const difference = support(a, b, c, d) + support(c, d, a, b) -
     support(b, c, d, a) - support(d, a, b, c);
@@ -182,7 +208,7 @@ function components(mask, width, height) {
     mask[start] = 0;
     queue[0] = start;
     let count = 1;
-    let sumX = 0, sumY = 0;
+    let sumX = 0, sumY = 0, sumXX = 0, sumXY = 0, sumYY = 0;
     let left = width, right = 0, top = height, bottom = 0;
     for (let head = 0; head < count; head++) {
       const pixel = queue[head];
@@ -190,6 +216,9 @@ function components(mask, width, height) {
       const y = Math.floor(pixel / width);
       sumX += x;
       sumY += y;
+      sumXX += x * x;
+      sumXY += x * y;
+      sumYY += y * y;
       left = Math.min(left, x);
       right = Math.max(right, x);
       top = Math.min(top, y);
@@ -213,7 +242,12 @@ function components(mask, width, height) {
       spanX <= width * 0.34 && spanY <= height * 0.39 &&
       Math.max(spanX, spanY) <= 4 * Math.min(spanX, spanY) &&
       fill >= 0.27 && Math.hypot(x - 0.5, y - 0.5) >= minimumRadius
-    ) points.push({ x, y, area, fill });
+    ) points.push({
+      x, y, area, fill,
+      xx: sumXX / count - (sumX / count) ** 2,
+      xy: sumXY / count - (sumX / count) * (sumY / count),
+      yy: sumYY / count - (sumY / count) ** 2,
+    });
   }
   return points;
 }

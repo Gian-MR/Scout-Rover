@@ -82,3 +82,26 @@ test("solid near wheels in a low side view can project close to the crop center"
     assert.ok(wheels.some((p) => Math.hypot(x - p.x, y - p.y) < 0.04));
   }
 });
+
+test("end-on tire shapes resolve the axles even with no visible chassis contrast", () => {
+  // Uniform floor between the tires makes both pairs equally plausible.
+  // Perspective makes the true axle nearly twice as long as the wheelbase.
+  const width = 160, height = 160;
+  for (const angle of [0, Math.PI / 4, Math.PI / 2, -Math.PI / 6]) {
+    const data = new Uint8ClampedArray(width * height * 4).fill(220);
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const across = (x - 80) * cos + (y - 80) * sin;
+      const along = (y - 80) * cos - (x - 80) * sin;
+      if (Math.abs(Math.abs(across) - 53) < 8 && Math.abs(Math.abs(along) - 28) < 17) {
+        data.set([25, 25, 25, 255], 4 * (y * width + x));
+      }
+    }
+    const points = estimateWheelPoints({ data, width, height });
+    assert.equal(points?.length, 4);
+    for (const i of [0, 2]) {
+      const dx = points[i].x - points[i + 1].x, dy = points[i].y - points[i + 1].y;
+      assert.ok(Math.abs(dx * cos + dy * sin) > 0.6, "each axle must span the tread separation");
+    }
+  }
+});
