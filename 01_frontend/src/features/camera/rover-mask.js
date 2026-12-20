@@ -78,7 +78,7 @@ function outline(values, width, height) {
   return canvas;
 }
 
-export function createRoverMask(status, getSource, onChange) {
+export function createRoverMask(status, getSource, onChange, clock = performance) {
   const colors = document.createElement("canvas");
   colors.width = colors.height = maxMaskEdge;
   const colorContext = colors.getContext("2d", { willReadFrequently: true });
@@ -127,7 +127,7 @@ export function createRoverMask(status, getSource, onChange) {
       clear();
     },
     get depthFrame() {
-      return snapshot && performance.now() - lastSampleAt <= maxAge ? snapshot : null;
+      return snapshot && clock.now() - lastSampleAt <= maxAge ? snapshot : null;
     },
     async sample(frame, box, now, wheels) {
       if (!canSample(now)) return;
@@ -194,7 +194,7 @@ export function createRoverMask(status, getSource, onChange) {
       if (frame.still || exact) {
         if (result.frame.key !== frame.key) return;
       } else {
-        crop = liveMaskCrop(result, box, position, performance.now() - result.sampledAt);
+        crop = liveMaskCrop(result, box, position, clock.now() - result.sampledAt);
         if (!crop) return;
       }
       const viewport = frameFit(frame, width, height);

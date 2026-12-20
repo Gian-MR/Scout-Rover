@@ -108,7 +108,7 @@
             ><select id="source" aria-label="Camera source">
               <option value="demo">2D simulation</option>
               <option value="device">Device camera</option>
-              <option value="clip">Open video file…</option>
+              <option value="clip">Open videos…</option>
               <option value="images">Images</option>
             </select>
           </div>
@@ -134,12 +134,40 @@
               <canvas id="depthOriginal" role="img" aria-label="Camera frame. Click a detected car to lock or release it."></canvas>
               <canvas id="depthMap" role="img" aria-label="Relative depth map"></canvas>
             </div>
-            <div id="imageToolbar" class="image-toolbar" role="group" aria-label="Image source" hidden>
+            <div id="videoToolbar" class="media-toolbar" role="group" aria-label="Video replay" hidden>
+              <div class="video-playback">
+                <button id="togglePlayback" type="button" aria-label="Play video" disabled>
+                  <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                    <path d="M4 2v16l13-8z" />
+                    <path d="M4 3h4v14H4zM12 3h4v14h-4z" />
+                  </svg>
+                </button>
+                <div class="video-track">
+                  <input id="videoTimeline" type="range" min="0" max="0" step="0.01" value="0"
+                    aria-label="Video timeline" title="Seek and pause · Arrow keys adjust by 0.01 seconds" disabled />
+                  <div id="trackingGaps" role="group" aria-label="Lost tracking intervals"></div>
+                </div>
+                <span id="videoTime"></span>
+              </div>
+              <button id="openVideos" type="button">Open videos…</button>
+              <div id="gapControls" role="group" aria-label="Tracking marks" hidden>
+                <select id="gapList" aria-label="Jump to tracking gap"></select>
+                <button id="removeGap" type="button" title="Select a mark or timestamp to remove it" disabled>Remove mark</button>
+                <button id="clearGaps" type="button" title="Clear all tracking marks for this video">Clear all</button>
+              </div>
+              <div class="media-navigation">
+                <button id="previousVideo" type="button" aria-label="Previous video" disabled>Previous</button>
+                <select id="videoList" aria-label="Current video"></select>
+                <button id="nextVideo" type="button" aria-label="Next video" disabled>Next</button>
+              </div>
+              <span id="videoStatus" role="status" hidden></span>
+            </div>
+            <div id="imageToolbar" class="media-toolbar" role="group" aria-label="Image source" hidden>
               <div class="image-import">
                 <button id="openImages" type="button">Open images…</button>
                 <button id="openImageFolder" type="button">Open folder…</button>
               </div>
-              <div class="image-navigation">
+              <div class="media-navigation">
                 <button id="previousImage" type="button" aria-label="Previous image" disabled>Previous</button>
                 <span id="imagePosition" role="status"></span>
                 <button id="nextImage" type="button" aria-label="Next image" disabled>Next</button>
@@ -236,7 +264,7 @@
             </details>
           </aside>
         </div>
-        <input id="file" type="file" accept="video/*" hidden />
+        <input id="file" type="file" accept="video/*" multiple hidden />
         <input id="imageFiles" type="file" accept="image/*" multiple hidden />
         <input id="imageFolder" type="file" webkitdirectory multiple hidden />
       </section>

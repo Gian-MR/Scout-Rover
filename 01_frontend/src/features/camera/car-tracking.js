@@ -1,5 +1,6 @@
 import { containsPoint, createRoverAssociation } from "../../../../vision/rover-tracking/rover-association.js";
 import { createRoverOverlaySmoother } from "../../../../vision/rover-tracking/rover-overlay.js";
+import { createReplaySelection } from "../../../../vision/rover-tracking/replay-selection.js";
 import { createRoverMotion, motionBetween, projectBox, trackWheelPoints } from "../../../../vision/rover-tracking/rover-motion.js";
 import { createWheelEstimator } from "../../../../vision/rover-tracking/rover-wheels.js";
 import { alignHeading, createHeadingTracker, createWingDetector } from "../../../../vision/rover-tracking/rover-heading.js";
@@ -11,7 +12,7 @@ const maxSampleWidth = 640;
 const motionEdge = 288;
 
 export function createCarTracking(onChange, {
-  loadDetector, mask, redraw, clock = performance,
+  loadDetector, mask, redraw, clock = performance, isReplay = () => false,
 }) {
   const association = createRoverAssociation();
   const frame = document.createElement("canvas");
@@ -37,15 +38,19 @@ export function createCarTracking(onChange, {
   let lastSampleAt = -Infinity;
   let lastSampleKey = null;
   let displayed = association.observation;
+  let selection = null;
+  let restoring = false;
 
-  function show(nextState, observation = association.observation) {
+  function show(nextState, observation = association.observation, sampledAt = null) {
     if (state === nextState && displayed === observation) return;
     state = nextState;
     displayed = observation;
-    onChange(state, observation);
+    onChange(state, observation, sampledAt, skeletonEnabled ? overlay?.wheels?.length === 4 : null);
   }
 
-  function reset() {
+  function reset({ keepSelection = false } = {}) {
+    if (!keepSelection) selection = null;
+    restoring = selection !== null;
     generation++;
     inFlight?.abort();
     lastFrameAt = null;
@@ -68,7 +73,7 @@ export function createCarTracking(onChange, {
       headingTracker.reset();
       overlay = null;
       smoother?.reset();
-      show(observation.state, observation);
+      show(observation.state, observation, now);
     }
   }
 
@@ -96,7 +101,7 @@ export function createCarTracking(onChange, {
       observation.box && !stillFrame ? sampledAt : null);
     overlay = smoother.update(observation, points, shift);
     overlay.heading = alignHeading(heading, points, overlay.wheels, frame);
-    show(observation.state, observation);
+    show(observation.state, observation, sampledAt);
     return heading;
   }
 
@@ -187,6 +192,7 @@ export function createCarTracking(onChange, {
       if (!detector) void prepareDetector().catch(() => {});
     },
     get backend() { return detector?.backend; },
+    get restoring() { return restoring; },
     get position() { return motion.position; },
     get overlay() {
       return currentOverlay();
@@ -195,6 +201,8 @@ export function createCarTracking(onChange, {
       if (!still) expire(now);
       const { observation } = currentOverlay();
       if (observation.box && containsPoint(observation.box, point)) {
+        selection = null;
+        restoring = false;
         association.deselect();
         changeSelection(now);
         return true;
@@ -205,6 +213,10 @@ export function createCarTracking(onChange, {
       if (hits.length === 0) return false;
       if (hits.length === 1 && association.select(hits[0])) {
         const selected = association.observation.box;
+        restoring = false;
+        selection = isReplay() && !still
+          ? createReplaySelection(context.getImageData(0, 0, frame.width, frame.height), selected, now)
+          : null;
         if (skeletonEnabled && wheelOverlay?.box !== selected) {
           // An in-flight video sample may already have replaced the displayed detection's pixels.
           wheelOverlay = still || !inFlight ? estimateSkeleton(selected) : null;
@@ -222,7 +234,7 @@ export function createCarTracking(onChange, {
       const detect = !inFlight && state !== "unavailable" && (still || now - lastSampleAt >= interval);
       // Follow the visible car between model updates. During recovery we only
       // need a thumbnail for frames that will actually have detections.
-      const track = state === "confirmed" || (detect && state === "recovering");
+      const track = state === "confirmed" || (detect && (state === "recovering" || restoring));
       const videoFrame = !still && track ? getFrame() : null;
       const sample = videoFrame && measureMotion(videoFrame, now);
       if (!detect) return;
@@ -265,15 +277,26 @@ export function createCarTracking(onChange, {
         lastSampleKey = media.key;
         const evidence = motion.evidence(sample);
         const { box: locked, candidates } = association.observation;
-        // Never propagate a focus across recovery, source changes or photos.
+        // Only use a recorded position close to the destination time.
         const preview = state === "searching" && candidates.length === 1 ? candidates[0] : null;
-        const focus = still ? null : locked ? evidence.tracked ?? locked : preview;
+        const focus = restoring ? selection.nearby(sampledAt)?.box :
+          still ? null : locked ? evidence.tracked ?? locked : preview;
         const boxes = await detector.detect(frame, inFlight.signal, focus);
         if (generation !== sampledGeneration) return;
         if (!still) association.expire(clock.now());
-        const observation = association.update(boxes, sampledAt, evidence);
+        let observation = association.update(boxes, sampledAt, evidence);
+        if (restoring && sample) {
+          const match = selection.match(sample.position.image, observation.candidates, sampledAt);
+          if (match && association.select(observation.candidates.indexOf(match))) {
+            restoring = false;
+            observation = association.observation;
+          }
+        }
         const detected = observation.box && boxes.includes(observation.box);
-        if (sample && detected) motion.confirm(sample, observation.box);
+        if (sample && detected) {
+          motion.confirm(sample, observation.box);
+          selection?.remember(sample.position.image, observation.box, sampledAt);
+        }
         if (observation.state === "lost") motion.reset();
         stillFrame = still ? media : null;
         const box = observation.box ?? (observation.state === "recovering" ? null : bestCandidate(observation.candidates));

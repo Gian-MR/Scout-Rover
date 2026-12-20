@@ -392,7 +392,7 @@ section {
 #stillImage {
   object-fit: contain;
 }
-.image-toolbar {
+.media-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -402,14 +402,100 @@ section {
   font-size: 12px;
 }
 .image-import,
-.image-navigation {
+.media-navigation {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-.image-navigation {
+.media-navigation {
   flex: 1 1 240px;
   min-width: 0;
+}
+.video-playback {
+  flex: 1 1 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+#togglePlayback {
+  width: 40px;
+  padding: 0;
+  color: var(--mint);
+}
+#togglePlayback.playing path:first-child,
+#togglePlayback:not(.playing) path:last-child {
+  display: none;
+}
+.video-track {
+  position: relative;
+  flex: 1 1 80px;
+  min-width: 0;
+  height: 50px;
+}
+#videoTimeline {
+  width: 100%;
+  margin: 0;
+  height: 32px;
+  accent-color: var(--mint);
+  cursor: pointer;
+}
+#trackingGaps {
+  position: absolute;
+  inset: 24px 8px 0;
+  pointer-events: none;
+}
+#trackingGaps button {
+  position: absolute;
+  top: 0;
+  height: 50%;
+  min-height: 0;
+  min-width: 8px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  pointer-events: auto;
+}
+#trackingGaps button::before {
+  content: "";
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: #ff6262;
+}
+#trackingGaps button[data-kind="skeleton"] {
+  top: 50%;
+}
+#trackingGaps button[data-kind="skeleton"]::before {
+  background: #ff9f35;
+}
+#trackingGaps button:is(:hover, :focus-visible)::before {
+  height: 10px;
+}
+#trackingGaps button[aria-current="true"]::before {
+  outline: 2px solid var(--text);
+}
+#gapControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  max-width: 100%;
+  gap: 6px;
+}
+#gapControls button {
+  padding-inline: 6px;
+  font-size: 12px;
+}
+#videoTime {
+  margin-left: auto;
+  font: 12px var(--mono);
+  white-space: nowrap;
+}
+#videoList {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 #imagePosition {
   flex: 1;
@@ -419,7 +505,8 @@ section {
   white-space: nowrap;
   text-align: center;
 }
-#imageStatus {
+#imageStatus,
+#videoStatus {
   flex-basis: 100%;
 }
 .hud,
@@ -497,7 +584,7 @@ section {
   grid-column: 2;
   aspect-ratio: auto;
 }
-.viewer.is-expanded .image-toolbar {
+.viewer.is-expanded .media-toolbar {
   grid-area: 2 / 2;
 }
 .viewer.is-expanded .viewbar {
@@ -547,8 +634,13 @@ section {
     grid-template-columns: minmax(0, min(48%, 280px)) minmax(0, 1fr);
   }
   .viewer.is-expanded .image-import,
-  .viewer.is-expanded .image-navigation {
+  .viewer.is-expanded .media-navigation {
     flex-wrap: wrap;
+  }
+  .viewer.is-expanded #videoList {
+    flex-basis: 100%;
+    order: -1;
+    max-width: 100%;
   }
   .viewer.is-expanded #imagePosition {
     flex-basis: 100%;
@@ -629,13 +721,40 @@ aside {
   color: var(--muted);
   font-size: 12px;
 }
-.mask-model select {
+.mask-model select,
+#gapList,
+#videoList {
   min-height: 36px;
-  padding-inline: 8px;
+  padding-inline: 10px 34px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--panel);
   color: var(--text);
+}
+.mask-model select,
+#gapList,
+#videoList,
+.source select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23eef3f1' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-size: 12px 8px;
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+#gapList {
+  width: 152px;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+#gapList[data-kind="rover"] {
+  color: #ff8585;
+}
+#gapList[data-kind="skeleton"] {
+  color: #ffab50;
+}
+.source select {
+  padding-right: 24px;
+  background-position: right 2px center;
 }
 dl {
   margin: 14px 0;

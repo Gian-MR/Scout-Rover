@@ -8,11 +8,14 @@ import { drawTag } from "./tag-overlay.js";
 import { bindLiveDepth } from "./live-depth.js";
 import { bindTagTelemetry } from "./tag-telemetry.js";
 import { bindImageSource } from "./image-source.js";
+import { bindVideoPlayback } from "./video-playback.js";
 import { frameFit, readVideoFrame } from "./video-frame.js";
 export let source = "demo";
 export let detected = null;
 const screen = $("screen");
 export const video = $("video");
+// Lock, heading and mask ages must stop advancing while a clip is paused.
+const trackingClock = { now: () => source === "clip" ? video.currentTime * 1000 : performance.now() };
 const tagTelemetry = bindTagTelemetry();
 let carTracking, imageSource;
 let stream = null,
@@ -42,16 +45,17 @@ function selectRoverAt(event, surface, frame) {
   const x = (event.clientX - bounds.left - viewport.left) / viewport.width;
   const y = (event.clientY - bounds.top - viewport.top) / viewport.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return false;
-  return carTracking.select({ x, y }, performance.now(), frame.still);
+  return carTracking.select({ x, y }, trackingClock.now(), frame.still);
 }
 
 export function bindCamera(onSourceChange, draw, onImageChange) {
+  const playback = bindVideoPlayback(video);
   const maskStatus = $("maskStatus");
   roverMask = createRoverMask(maskStatus, () => source, () => {
     depth.refreshImageOverlay();
     depth.refreshMaskOverlay();
     draw();
-  });
+  }, trackingClock);
   const depth = bindLiveDepth(() => roverMask.depthFrame ?? getFrame(), (frame) => {
     const { observation, wheels, heading } = frame.roverOverlay ?? carTracking.overlay;
     const geometry = tagTelemetry.roverGeometry;
@@ -102,12 +106,14 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   let yoloFrameCallback = null;
   let lastYoloFrameTime = null;
 
-  function updateCarStatus(state, observation) {
+  function updateCarStatus(state, observation, sampledAt, hasSkeleton) {
+    if (source === "clip") playback.observe(state, sampledAt, hasSkeleton);
     const searching = source === "images" ? "No car detected in this image" : "Waiting for a car";
     const description = {
       waiting: "Rover tracker waiting for a frame",
       loading: "Loading rover detector",
-      searching: observation.candidates.length ? "Car detected · click your rover to lock" : searching,
+      searching: carTracking?.restoring ? "Looking for your rover · click a car to override" :
+        observation.candidates.length ? "Car detected · click your rover to lock" : searching,
       confirmed: "Rover locked · click again to release",
       recovering: "Looking for the selected rover",
       lost: "Rover lost · click your rover to re-lock",
@@ -126,6 +132,8 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   }
 
   carTracking = createCarTracking(updateCarStatus, {
+    clock: trackingClock,
+    isReplay: () => source === "clip",
     mask: roverMask,
     redraw: draw,
     async loadDetector() {
@@ -135,6 +143,9 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   });
 
   function setSkeleton(enabled) {
+    if (!enabled && source === "clip" && carStatus.dataset.state === "confirmed") {
+      playback.observe("confirmed", trackingClock.now(), null);
+    }
     skeletonEnabled = enabled;
     skeletonToggle.setAttribute("aria-pressed", String(enabled));
     carTracking.setSkeleton(enabled);
@@ -200,14 +211,14 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     yoloFrameCallback = null;
     syncYoloFrameCallback();
     if (yoloFrameCallback === null || video.seeking || mediaTime === lastYoloFrameTime) return;
-    if (lastYoloFrameTime !== null && mediaTime < lastYoloFrameTime) resetTracking();
+    if (lastYoloFrameTime !== null && mediaTime < lastYoloFrameTime) resetVideoTracking();
     lastYoloFrameTime = mediaTime;
-    void carTracking.sample(getFrame, performance.now());
+    void carTracking.sample(getFrame, trackingClock.now());
   }
 
-  function resetTracking() {
+  function resetTracking(keepSelection = false) {
     detected = lastFrameTime = lastYoloFrameTime = null;
-    carTracking.reset();
+    carTracking.reset({ keepSelection });
     roverMask.clear();
     tagTelemetry.resetObservation(performance.now());
   }
@@ -221,12 +232,27 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     video.srcObject = null;
     video.removeAttribute("src");
     video.load();
+    playback.setClip(null);
     if (clipURL) URL.revokeObjectURL(clipURL);
     clipURL = "";
   }
+  const videoInput = $("file");
+  const videoList = $("videoList");
+  const videoStatus = $("videoStatus");
+  const clipOption = $("source").querySelector('option[value="clip"]');
+  const openLabel = clipOption.textContent;
+  let clips = [];
+
   function showSource(s) {
     release();
     source = s;
+    $("videoToolbar").hidden = s !== "clip";
+    clipOption.textContent = s === "clip" ? "Video replay" : openLabel;
+    videoStatus.hidden = true;
+    if (s !== "clip") {
+      clips = [];
+      videoList.replaceChildren();
+    }
     depth.changeSource(s);
     imageSource.setActive(s === "images");
     syncYoloFrameCallback();
@@ -270,6 +296,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
         video.srcObject = stream;
       }
       if (s === "clip") {
+        playback.setClip(f);
         clipURL = URL.createObjectURL(f);
         video.src = clipURL;
         video.loop = true;
@@ -277,8 +304,14 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
       if (s === "device" || s === "clip") await video.play();
       if (version === sourceVersion)
         log("Camera source changed to " + $("feed").textContent.toLowerCase());
-    } catch {
+    } catch (error) {
       if (version !== sourceVersion) return;
+      if (s === "clip") {
+        if (error.name === "AbortError" && video.paused) return;
+        videoStatus.textContent = "Unable to play this video. Choose another file.";
+        videoStatus.hidden = false;
+        return;
+      }
       showSource("demo");
       $("hint").textContent =
         "Camera unavailable. Check permission or choose a video file.";
@@ -288,13 +321,28 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   $("source").onchange = (e) => {
     if (e.target.value === "clip") {
       $("source").value = source;
-      $("file").click();
+      videoInput.click();
     } else changeSource(e.target.value);
   };
-  $("file").onchange = () => {
-    const f = $("file").files[0];
-    if (f) changeSource("clip", f);
-    $("file").value = "";
+  function playClip(index) {
+    if (!clips[index]) return;
+    videoList.selectedIndex = index;
+    videoList.title = clips[index].name;
+    $("previousVideo").disabled = index === 0;
+    $("nextVideo").disabled = index === clips.length - 1;
+    void changeSource("clip", clips[index]);
+  }
+  $("previousVideo").onclick = () => playClip(videoList.selectedIndex - 1);
+  $("nextVideo").onclick = () => playClip(videoList.selectedIndex + 1);
+  videoList.onchange = () => playClip(videoList.selectedIndex);
+  $("openVideos").onclick = () => videoInput.click();
+  videoInput.onchange = () => {
+    if (!videoInput.files.length) return;
+    clips = Array.from(videoInput.files);
+    videoInput.value = "";
+    videoList.replaceChildren(...clips.map((file, i) =>
+      new Option(`${i + 1} of ${clips.length} · ${file.name}`, String(i))));
+    playClip(0);
   };
   const viewer = screen.parentElement;
   const expand = $("expand");
@@ -359,17 +407,17 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   });
   expand.onclick = toggleFullscreen;
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden && source !== "images") resetTracking();
+    if (document.hidden && source !== "images") resetVideoTracking();
     syncYoloFrameCallback();
   });
   function resetVideoTracking() {
-    if (source === "device" || source === "clip") resetTracking();
+    if (source === "device" || source === "clip") resetTracking(source === "clip");
   }
   video.addEventListener("seeking", resetVideoTracking);
   video.addEventListener("resize", resetVideoTracking);
   setInterval(() => {
     if (source === "demo" || document.hidden) return;
-    const now = performance.now();
+    const now = trackingClock.now();
     const frame = getFrame();
     if (source === "images") {
       if (frame && yoloEnabled) void carTracking.sample(getFrame, now, true);
@@ -377,16 +425,21 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     }
     const frameDriven = usesYoloVideoFrames();
     if (frame && frame.key !== lastFrameTime) {
-      if (!frameDriven && lastFrameTime !== null && frame.key < lastFrameTime) resetTracking();
+      if (!frameDriven && lastFrameTime !== null && frame.key < lastFrameTime) resetVideoTracking();
       lastFrameTime = frame.key;
-      if (tagEnabled()) updateTag(frame, now);
+      if (tagEnabled()) updateTag(frame, performance.now());
       if (yoloEnabled) {
         if (frameDriven) carTracking.expire(now);
         else void carTracking.sample(getFrame, now);
       }
     } else {
-      if (tagEnabled()) detected = tagTelemetry.refresh(now);
+      if (tagEnabled() && !video.paused) detected = tagTelemetry.refresh(performance.now());
       if (yoloEnabled) carTracking.expire(now);
+    }
+    // A seek can finish while the previous detector request is being canceled.
+    // A paused video may never deliver another video frame callback.
+    if (source === "clip" && video.paused && frame && yoloEnabled && carStatus.dataset.state === "waiting") {
+      void carTracking.sample(getFrame, now);
     }
     renderTrackingStatus();
     draw();
