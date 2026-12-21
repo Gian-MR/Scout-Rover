@@ -186,7 +186,8 @@ export function createSessionMap({ session, epoch, resolution = 0.1, scale = "un
           ? { state: "unknown", cost: Infinity, reason: "Stale observation" } : traversal(cell, limits);
         cells.push(freeze({ ...cell, count: votes.views.size, surfaces: freeze({ ...cell.surfaces }), ...status }));
       }
-      return freeze({ session, epoch, revision, time, resolution, scale, cells: freeze(cells),
+      const limitsKey = JSON.stringify([limits?.clearance, limits?.maxSlope, limits?.surfaces?.grass, limits?.surfaces?.gravel]);
+      return freeze({ session, epoch, revision, time, resolution, scale, limitsKey, cells: freeze(cells),
         actors: actorsAt(frames, time, actorAgeMs) });
     },
   };
