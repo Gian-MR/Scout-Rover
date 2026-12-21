@@ -12,11 +12,28 @@ During video playback the overlay follows measured movement between detections. 
 
 When the rover leaves the frame, the outline disappears. The station looks for a matching return for up to 1.2 seconds. If the lock is lost or several cars could match, click the rover again. On smooth, light floors, video mask cleanup helps separate the tires and chassis from shadows.
 
-Use **Mask model** under **Vision** to switch between MobileSAM (the default) and EdgeSAM-3x while the rover is locked. EdgeSAM-3x uses the pretrained weights with extra cleanup for smooth, reflective backgrounds. Both run on Core ML alongside the other enabled features with a 0 ms sampling interval and one mask request at a time. Run the station locally on Apple Silicon with Xcode selected. Vite downloads and caches each model on first use. [MobileSAM Core ML packages](https://huggingface.co/mlboydaisuke/MobileSAM-CoreML) · [EdgeSAM-3x Core ML packages](https://github.com/chongzhou96/EdgeSAM#checkpoints)
+Use **Mask model** under **Vision** to switch between MobileSAM (the default) and EdgeSAM-3x while the rover is locked. EdgeSAM-3x uses the pretrained weights with extra cleanup for smooth, reflective backgrounds. Both run on Core ML alongside the other enabled features with a 0 ms sampling interval and one mask request at a time. Run the station locally on Apple Silicon with Xcode selected. Provision the weights before going offline with `npm run vision:prepare`. [MobileSAM Core ML packages](https://huggingface.co/mlboydaisuke/MobileSAM-CoreML) · [EdgeSAM-3x Core ML packages](https://github.com/chongzhou96/EdgeSAM#checkpoints)
 
 **AprilTag** enables tag detection and telemetry.
 
-Select **Live depth** in **Mission controls** to see relative depth for the current camera feed, video, or image. On Apple Silicon, the local Vite server downloads and caches Apple’s Depth Anything V2 Small FP16 model on first use, builds the runner with the Xcode toolchain, and runs inference with Core ML. Core ML chooses among the Neural Engine, GPU, and CPU. If the native runner is unavailable, the browser downloads its ONNX weights and runs inference locally in a worker. The left pane shows the exact frame used for the depth map on the right. Yellow indicates nearer surfaces and purple indicates farther surfaces within the same frame. The estimates are relative. Depth updates at the model's inference rate while the camera keeps streaming.
+Select **Live depth** in **Mission controls** to see relative depth for the current camera feed, video, or image. On Apple Silicon, the local Vite server builds the runner with the Xcode toolchain and runs Apple’s cached Depth Anything V2 Small FP16 model with Core ML. Core ML chooses among the Neural Engine, GPU, and CPU. If the native runner is unavailable, a browser worker can use the provisioned ONNX model from the same local server. The left pane shows the exact frame used for the depth map on the right. Yellow indicates nearer surfaces and purple indicates farther surfaces within the same frame. The estimates are relative. Depth updates at the model's inference rate while the camera keeps streaming.
+
+## Prepare for offline operation
+
+Run `npm ci` and `npm run vision:prepare` once while online. Use Node 24 and, on Apple Silicon, Xcode with the command line tools selected. The setup command fetches missing pinned assets, verifies SHA-256 checksums and leaves existing files intact on verification errors. Run `npm run vision:check` with networking disabled to verify local models without downloads. A damaged package must be moved aside before setup can replace it.
+
+Start `npm run dev` on loopback. For a built copy, run `npm run build`, then `npm run vision:inventory` and `node_modules/.bin/vite preview 01_frontend --host 127.0.0.1`. Rebuild after provisioning. The inventory in `test-results/asset-inventory.json` includes all browser code, workers, runtime binaries, icons, fonts and weights, plus native model checksums. Keep the server local. No inference endpoint needs a public URL.
+
+| Resource | Location and provenance |
+| --- | --- |
+| YOLO MAE | Repository ONNX and Core ML packages under `vision/`. See [Ultralytics terms](vision/yolo/models/ULTRALYTICS-LICENSE.txt) and [dataset notes](vision/yolo/docs/mae148-experiments.md). |
+| Browser depth | [Quantized Depth Anything V2 Small](https://huggingface.co/onnx-community/depth-anything-v2-small) under ignored `01_frontend/public/models/`. Vite copies this into the local build. |
+| Apple depth and masks | `~/Library/Caches/Scout-Rover`. See [Apple depth](https://huggingface.co/apple/coreml-depth-anything-v2-small), [MobileSAM](https://huggingface.co/mlboydaisuke/MobileSAM-CoreML) and [EdgeSAM](https://github.com/chongzhou96/EdgeSAM) for checkpoint terms. Model revisions are pinned in the setup script. |
+| Browser runtime | npm lockfile pins ONNX Runtime Web, Geist, IBM Plex Mono and other dependencies. Fonts and WebAssembly ship locally. The [ArUco license](01_frontend/public/vendor/aruco/LICENSE.txt) accompanies its scripts. |
+
+Use these downloads locally. Review original model and dependency terms before redistribution. Missing native depth or detection can use verified local browser weights. Missing mask packages disable that mask. No server or worker downloads replacements during operation. With the server running, set `STATION_URL` to its local URL and run `npm run test:offline` in Chrome to exercise cold browser contexts with external requests blocked, including a missing depth model. Run `npm run test:unit` for the no-camera suite.
+
+For a repeatable load test, run `node 01_frontend/tests/vision-soak.mjs centered-rover.jpg 900 mobilesam` against the local preview. Use a JPEG with one centered, detectable rover. The test streams a slightly shifting still through the real detector, skeleton, mask and depth pipelines. It writes aggregate timings and sampled browser heap under `test-results/`. This is a synthetic camera load test. Phone capture and vehicle motion need separate trials.
 
 ## Inspect photos
 

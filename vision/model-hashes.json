@@ -1,0 +1,33 @@
+{
+  "depth": {
+    "Data/com.apple.CoreML/model.mlmodel": "44ac97a3efcfd52113183fb2862ff59cd0368e9ec2e30a90a54980dd11407042",
+    "Data/com.apple.CoreML/weights/weight.bin": "fa60d9b6a155734f59029ebb882fd54e549bfaee3539c1a9cbd2cbbab64a0fed",
+    "Manifest.json": "2883ae290c48fe916dc5ececac03a7d847fa277165a49ef5652fa1d2b9cb55f7"
+  },
+  "mask": {
+    "mobile_sam_decoder.mlpackage/Data/com.apple.CoreML/model.mlmodel": "72b46adb6ac573f6de4d663bd11eb854ec0c2313fb5b84c25dce098dd78e06c0",
+    "mobile_sam_decoder.mlpackage/Data/com.apple.CoreML/weights/weight.bin": "743313ed88a3566f93fcf91491daf475aff2df6f4b2d99d2a7a39c66e9dd3b95",
+    "mobile_sam_decoder.mlpackage/Manifest.json": "54bdceed0c002c10c6446d4bd07dcbd845ce2c146e07092e3fa296a3e682953c",
+    "mobile_sam_encoder.mlpackage/Data/com.apple.CoreML/model.mlmodel": "6982455427573907ee1f3dabc72ded4bbc39807245a5c5161ce9c6b785b0de25",
+    "mobile_sam_encoder.mlpackage/Data/com.apple.CoreML/weights/weight.bin": "7ed1fb66938eaa1830e0c255b8abe3b9d443ea6bc424135996b7d6688b146ee2",
+    "mobile_sam_encoder.mlpackage/Manifest.json": "8fb691f12d0a3e3dba5d4cf1c626ba85d29c770abd51958a5eead19739e8529b",
+    "mobile_sam_prompt_encoder_weights.json": "b1fe402293da64e7b94c34958d1288cff0857345e0b3f2f816f90b23c07834bb"
+  },
+  "mask-edgesam": {
+    "edge_sam_3x_decoder.mlpackage/Data/com.apple.CoreML/model.mlmodel": "4518e04d599e85df080eb129d61118e121118b050508bbb83fa26d7fe6eeaa48",
+    "edge_sam_3x_decoder.mlpackage/Data/com.apple.CoreML/weights/weight.bin": "f2392539e4491f64b6ab29e8f4438ab118cdd21993b1613b78cd39a7c1d99774",
+    "edge_sam_3x_decoder.mlpackage/Manifest.json": "da0d13790c4c15d26ab002f3d29642fa343ddafb980f3334c9342710e0184841",
+    "edge_sam_3x_encoder.mlpackage/Data/com.apple.CoreML/model.mlmodel": "e0b7179ef64d39c8610877ee75b4bfd2405e421edc03199b1b0de13b37ff8616",
+    "edge_sam_3x_encoder.mlpackage/Data/com.apple.CoreML/weights/weight.bin": "c89a70057120761ce8bd84e586cc4c5fbaad6daf24147abc77d27df7d93662c7",
+    "edge_sam_3x_encoder.mlpackage/Manifest.json": "a360e300f267043d5104a1b377f41d4a7f6bcdc93d94cb42889a187a874c4dcc"
+  },
+  "yolo": {
+    "Data/com.apple.CoreML/model.mlmodel": "0bd72bfae22eb685aa68dfae2d740aa4f3cfdfc5ff78c750f7a434c559a1bfc1",
+    "Data/com.apple.CoreML/weights/weight.bin": "949420b23b16055b7c8535a0ca7d247b9bc96e867ea0b95685b7234922360ebb",
+    "Manifest.json": "86cdc70a08533945c81a9ef9aad37b2f86e8d9178a5390fde70d11ce2f9203bb"
+  },
+  "browser": {
+    "depth-v2-small-4472b73.onnx": "fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d",
+    "rc-car-yolo26n-mae148-v5.onnx": "50877ea5e7abc1443db20744908056127d7f5aec3f88fbc1ab0497c81b29cf86"
+  }
+}

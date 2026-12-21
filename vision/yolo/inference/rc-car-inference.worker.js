@@ -1,3 +1,4 @@
+import { localModel } from "../../local-model.js";
 import { env, InferenceSession, Tensor } from "onnxruntime-web/wasm";
 import detectionModelUrl from "../models/rc-car-yolo26n-mae148-v5.onnx?url";
 import wasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
@@ -12,7 +13,8 @@ let session;
 async function loadModel() {
   env.wasm.numThreads = 1;
   env.wasm.wasmPaths = { wasm: wasmUrl, mjs: wasmModuleUrl };
-  return InferenceSession.create(detectionModelUrl, { executionProviders: ["wasm"] });
+  const model = await localModel(detectionModelUrl, "rc-car-yolo26n-mae148-v5.onnx");
+  return InferenceSession.create(model, { executionProviders: ["wasm"] });
 }
 
 async function detect(pixels) {

@@ -4,3 +4,5 @@ test-results/
 /vision/datasets/
 /vision/runs/
 /vision/**/__pycache__/
+
+/01_frontend/public/models/
