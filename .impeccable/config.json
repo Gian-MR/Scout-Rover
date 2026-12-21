@@ -1,0 +1,35 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "01_frontend/index.html"
+        ],
+        "createdAt": "2026-12-21T08:58:41.339Z",
+        "reason": "Agent verified in Chrome that the station title renders at 44px desktop and 34px mobile over a 16px body."
+      },
+      {
+        "rule": "overused-font",
+        "value": "geist",
+        "files": [
+          "01_frontend/src/style.css"
+        ],
+        "createdAt": "2026-12-21T08:58:41.350Z",
+        "reason": "Agent retained the station's existing, locally bundled Geist Variable and IBM Plex Mono pairing for offline use and visual continuity."
+      },
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "test-results/m1/test-results/rover-heading/index.html"
+        ],
+        "createdAt": "2026-12-21T08:58:41.362Z",
+        "reason": "Agent verified the generated report sets the selected overlay before opening the dialog and the image decoded in Chrome."
+      }
+    ]
+  }
+}
