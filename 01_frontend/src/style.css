@@ -365,6 +365,16 @@ section {
   width: 100%;
   height: 32px;
 }
+#sessionPreview {
+  display: block;
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.session-panel #previewCaption {
+  margin: 6px 0 0;
+}
 #sessionCount, #frameReadout {
   color: var(--mint);
   font: 12px/1.6 var(--mono);

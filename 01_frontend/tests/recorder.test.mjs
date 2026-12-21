@@ -92,3 +92,54 @@ test("reject malformed, reordered or duplicated recordings before showing a repo
     assert.throws(() => readSession(JSON.stringify({ ...saved, frames })));
   }
 });
+
+test("import enforces a coherent video pass, frame transform and bounded display geometry", () => {
+  const { recorder, capture, at } = setup({ overlays: true });
+  capture(10, 1, 1);
+  const b = capture(20, 1.1, 2);
+  at(21);
+  recorder.observe(b, "tracking", { state: "confirmed" }, { candidates: [], wheels: null });
+  const data = recorder.stop();
+  const [first, last] = data.frames;
+  const parse = (id, observations = last.observations) =>
+    readSession(JSON.stringify({ ...data, frames: [first, { ...last, id: { ...last.id, ...id }, observations }] }));
+  for (const change of [{ width: 88 }, { height: 0 }, { skipped: -1 }, { mediaMs: 80 }, { mediaMs: null },
+    { crop: { x: 1, y: 0, width: 640, height: 360 } }, { calibration: -1 }]) {
+    assert.throws(() => parse(change), /Invalid Scout session/);
+  }
+  const obs = last.observations[0];
+  for (const overlay of [{ wheels: [{ x: 1, y: 1 }] }, { candidates: [{}] },
+    { box: { x: "0", y: 0, width: 1, height: 1 } }, { heading: { front: 3 } }]) {
+    assert.throws(() => parse({}, [{ ...obs, overlay }]), /Invalid Scout session/);
+  }
+  assert.throws(() => parse({}, [{ ...obs, state: { label: true } }]));
+  assert.doesNotThrow(() => parse({}, [{ ...obs, overlay: { heading: { front: null, measured: 1 } } }]));
+  assert.equal(sessionReport(parse({}, [obs, obs])).tracking.count, 1, "repeat inference is not a fresh frame");
+  assert.doesNotThrow(() => parse({ mediaMs: 1000 }));
+  assert.doesNotThrow(() => parse({ epoch: 2, sequence: 1, mediaMs: 0 }));
+});
+
+test("raw relative depth is opt-in, sampled on arrival time and restarts on a new pass", async () => {
+  const { decodeDepth } = await import("../src/features/session/recorder.js");
+  const values = new Float32Array([1, -2.3, 7.9, 0.5]);
+  const details = { model: "depth-v2", width: 2, height: 2, low: -2.3, high: 7.9 };
+  for (const rawDepth of [false, true]) {
+    const { recorder, capture, timeline } = setup({ rawDepth });
+    for (const [i, time] of [1, 80, 1050, 1052].entries()) {
+      if (i === 3) timeline.reset();
+      const media = capture(time, i, i + 1);
+      recorder.observe(media, "depth", details, null, values);
+    }
+    const data = readSession(JSON.stringify(recorder.stop()));
+    const observations = data.frames.map((entry) => entry.observations[0]);
+    assert.deepEqual(observations.map((o) => !!o.depthF32LE),
+      rawDepth ? [true, false, true, true] : [false, false, false, false]);
+    if (rawDepth) {
+      assert.deepEqual(decodeDepth(observations[0]), values);
+      observations[0].depthF32LE = Buffer.from(new Float32Array(4).fill(NaN).buffer).toString("base64");
+      assert.throws(() => readSession(JSON.stringify(data)), /Invalid Scout session/);
+      observations[0].depthF32LE = "ABC";
+      assert.throws(() => readSession(JSON.stringify(data)), /Invalid Scout session/);
+    }
+  }
+});

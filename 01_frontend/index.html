@@ -276,11 +276,19 @@
               <p id="sessionStatus" role="status"></p>
               <div id="recordOptions">
                 <label><input type="checkbox" id="recordOverlays"> Include overlay coordinates</label>
+                <label><input type="checkbox" id="recordDepth"> Save raw depth once per second</label>
                 <label id="videoOption"><input type="checkbox" id="recordVideo"> Include silent camera video</label>
               </div>
               <div id="sessionReview" hidden>
+                <canvas id="sessionPreview" hidden aria-label="Recorded frame preview" aria-describedby="previewCaption"></canvas>
+                <p id="previewCaption"></p>
                 <input type="range" id="sessionFrame" aria-label="Recorded frame" min="1" value="1">
                 <output id="frameReadout" for="sessionFrame"></output>
+                <div class="session-actions">
+                  <button id="reviewDepth" type="button" hidden aria-pressed="false">Depth samples</button>
+                  <button id="attachVideo" type="button" hidden>Attach video</button>
+                  <input type="file" id="reviewFile" accept="video/*,.mov,.webm" hidden>
+                </div>
               </div>
               <div class="session-actions">
                 <button id="recordSession" type="button">Record</button>
