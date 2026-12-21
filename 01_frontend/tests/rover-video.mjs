@@ -3,6 +3,7 @@ import { access, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { frameFit } from "../src/features/camera/video-frame.js";
+import { photoGallery } from "./profile-gallery.mjs";
 
 // Use the original, locally supplied MOVs so decoding, orientation, timing,
 // real inference and the visible overlay are all exercised together.
@@ -19,6 +20,8 @@ const clips = [
 assert.ok(clips.length, "Choose a clip number, e.g. 1869");
 const model = process.env.MASK_MODEL || "mobilesam";
 assert.ok(["mobilesam", "edgesam"].includes(model), "Set MASK_MODEL to mobilesam or edgesam");
+const gallery = process.env.PROFILE_GALLERY;
+assert.ok(!gallery || ["known", "withheld"].includes(gallery), "Set PROFILE_GALLERY to known or withheld");
 const file = (clip) => resolve(directory, `IMG_${clip.id}.MOV`);
 for (const clip of clips) await access(file(clip));
 
@@ -27,6 +30,15 @@ try {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1150 } });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  if (gallery) {
+    // All four clips show the yellow car. Only independent photographs
+    // supply gallery views. The second pass omits the yellow car entirely.
+    const { views } = JSON.parse(await readFile("test-results/profiles/views.json"));
+    const profiles = photoGallery(views, gallery === "withheld" ? "yellow" : null);
+    await page.addInitScript((profiles) => {
+      localStorage.setItem("scout-rover.profiles.v1", JSON.stringify(profiles));
+    }, profiles);
+  }
   await page.goto(process.env.STATION_URL || "http://127.0.0.1:5173");
 
   // Let the local services compile and load their models before timing playback.
@@ -76,6 +88,7 @@ try {
       const video = document.querySelector("#video");
       const status = document.querySelector("#carDetectionStatus");
       const overlay = document.querySelector("#overlay");
+      const profile = document.querySelector("#profileSummary");
       const probe = document.createElement("canvas");
       probe.width = 320;
       probe.height = Math.round(320 * overlay.height / overlay.width);
@@ -100,7 +113,7 @@ try {
             bottom = Math.max(bottom, y);
           }
           samples.push({
-            t, state: status.dataset.state, outline: gold > 3, skeleton: blue > 3,
+            t, state: status.dataset.state, outline: gold > 3, skeleton: blue > 3, profile: profile.textContent,
             x: (left + right + 1) / 2, y: (top + bottom + 1) / 2,
           });
         }
@@ -119,6 +132,14 @@ try {
     const outlined = samples.filter(({ outline }) => outline);
     const locked = samples.filter(({ state }) => state === "confirmed");
     const label = `IMG_${clip.id} · ${model}`;
+    if (gallery) {
+      const named = samples.filter((sample) => sample.profile !== "Generic");
+      const wrong = named.filter((sample) => gallery === "withheld" || sample.state !== "confirmed" ||
+        sample.profile !== "yellow · automatic");
+      console.log(`${label} · ${gallery} · ${named.length} named, ${wrong.length} wrong, ` +
+        `${locked.length - named.length} generic out of ${locked.length} locked, ${samples.length} total`);
+      assert.equal(wrong.length, 0, label + " assigned the wrong profile");
+    }
     // Compare the visible outline with the reviewed locations in video space,
     // accounting for letterboxing. Never count a missing outline as aligned.
     const viewport = frameFit(frame, probe.width, probe.height);

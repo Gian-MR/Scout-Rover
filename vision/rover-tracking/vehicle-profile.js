@@ -95,8 +95,12 @@ export function createProfileMatcher() {
         scores.push({ index, best, reference: distances.indexOf(best) });
       });
       const [winner, other] = scores.sort((a, b) => a.best - b.best);
-      if (!winner || winner.best > 0.12 || (other && other.best - winner.best < 0.05) ||
-        profiles[winner.index].views.length < 2) return reset();
+      if (!winner || profiles[winner.index].views.length < 2) return reset();
+      // Lighting shifts the dark portion of the histogram. Require a well
+      // separated, multi-view alternative before allowing that extra distance.
+      const margin = other ? other.best - winner.best : null;
+      const limit = other && profiles[other.index].views.length >= 2 && margin >= 0.18 ? 0.16 : 0.12;
+      if (winner.best > limit || (other && margin < 0.05)) return reset();
       if (first?.index !== winner.index) {
         first = { ...winner, view };
         confirmed = null;

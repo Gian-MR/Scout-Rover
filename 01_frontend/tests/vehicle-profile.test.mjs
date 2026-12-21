@@ -69,3 +69,21 @@ test("shared dark tires do not overwhelm contrasting paint on a small part of th
   assert.equal(matcher.update(profiles, painted(0.10, false)), null);
   assert.equal(matcher.update(profiles, painted(0.10, true)), 1);
 });
+
+test("two underlit views can match with a strong alternative comparison but never in isolation", () => {
+  function shaded(side) {
+    const bins = view(yellow, side);
+    const paint = bins.indexOf(1);
+    bins[paint] -= 0.04;
+    bins[0] += 0.04;
+    return bins;
+  }
+  const match = createProfileMatcher();
+  assert.equal(match.update([gallery[0]], shaded(false)), null);
+  assert.equal(match.update([gallery[0]], shaded(true)), null);
+  match.reset();
+  assert.equal(match.update(gallery, shaded(false)), null);
+  assert.equal(match.update(gallery, shaded(false)), null);
+  assert.equal(match.update(gallery, shaded(true)), 0);
+  assert.equal(match.update(gallery, view(green, true)), null);
+});
