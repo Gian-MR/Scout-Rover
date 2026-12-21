@@ -1,0 +1,54 @@
+# Local mapping experiments
+
+The tools here run on local recordings and supplied observations. The station’s camera tracker still works in image space. Keep original footage and generated reports under a private directory such as `test-results/`. These experiments have no physical command output.
+
+## Compare camera motion
+
+Run from the repository root with the existing MAE148 ONNX model, Python 3.12, OpenCV and ONNX Runtime. The following commands use an already provisioned uv environment. Omit `--offline` only for initial package installation.
+
+```sh
+uv run --offline --no-project --python 3.12 --with opencv-python-headless --with onnxruntime python vision/mapping/test_motion.py
+uv run --offline --no-project --python 3.12 --with opencv-python-headless --with onnxruntime python vision/mapping/benchmark_motion.py \
+  "$HOME/Downloads/Scout Assets/IMG_1869.MOV" test-results/m1/motion-1869.json --stride 6
+```
+
+The program compares forward/backward Lucas–Kanade flow, ORB matches and flow with a second attempt using local contrast and tiled feature selection. It masks expanded car detections and the top quarter of the frame. Use `--top 0.35` to exclude a larger fraction or `--polygon '[[0.1,0.5],[0.8,0.4],[1,1],[0,1]]'` to specify a fixed ground region in normalized image coordinates. Inspect the region over the whole recording. It cannot track people or reliably distinguish shiny floors, walls or furniture.
+
+The frame index is zero-based in the original decoder. Times are milliseconds from OpenCV. Each accepted matrix maps the upright source pixels to that segment's anchor pixels. RANSAC uses four fifths of the matches, with checks on the remainder, spatial support and the projected image boundary. Residuals use working pixels at a maximum long edge of 720 by default. Times for motion estimation exclude decoding and the separately timed car detector. A failed fit emits a reason and a null matrix. The next usable image starts a new coordinate system. A chain of accepted transforms can still drift.
+
+## Score a surveyed flat segment
+
+Use `node vision/mapping/evaluate-pose.js motion.json trial.json adaptive` and redirect the JSON output to a local file. The last argument can also be `flow` or `orb`. Pick a frame marked `anchor` by the selected method. Each method can restart at a different time. Use the same independently measured references for comparisons. An example trial for a synthetic 640 × 480 anchor follows.
+
+```json
+{
+  "anchor": 0,
+  "corners": [
+    { "pixel": { "x": 120, "y": 400 }, "ground": { "x": -2, "y": 0 } },
+    { "pixel": { "x": 520, "y": 400 }, "ground": { "x": 2, "y": 0 } },
+    { "pixel": { "x": 520, "y": 100 }, "ground": { "x": 2, "y": 3 } },
+    { "pixel": { "x": 120, "y": 100 }, "ground": { "x": -2, "y": 3 } }
+  ],
+  "checks": [
+    { "a": { "x": 220, "y": 300 }, "b": { "x": 420, "y": 300 }, "metres": 2 },
+    { "a": { "x": 320, "y": 300 }, "b": { "x": 320, "y": 200 }, "metres": 1 }
+  ],
+  "vehicle": { "track": 0.4, "wheelbase": 0.6 },
+  "samples": [
+    {
+      "frame": 0, "phase": "parked", "front": 0,
+      "contacts": [{ "x": 300, "y": 270 }, { "x": 340, "y": 270 },
+                   { "x": 340, "y": 330 }, { "x": 300, "y": 330 }],
+      "reference": { "x": 0, "y": 1, "heading": 0 }
+    }
+  ]
+}
+```
+
+- The four correspondences must span the floor. Ground x goes right, y forward and heading clockwise from +y in radians. A single known wheelbase cannot rectify perspective.
+- Supply at least two distinct distances excluded from calibration. Validation requires each error to be at most both 5% and 10 cm. Fewer checks retain an estimated state. A failed check loses scale. These provisional tests cannot establish accuracy on their own.
+- Use chronological sampled frames. Contacts are visible tire-ground pixels in perimeter order, with the first pair on one axle and the next pair on the other. Set an unsupported contact to `null`. The front axle index is 0 or 1, or `null` if ambiguous. Omit the vehicle for the generic four-contact comparison. Three contacts need measured axle dimensions and validated scale.
+- Use `parked`, `moving` or `return` for phase. Set `visible` to false only for independently marked occlusion. Reference positions come from survey or a separate synchronized source. A frame in a different segment stays unavailable until that anchor has its own calibration.
+- A report gives separate position percentiles, missing counts by cause, longest gap in samples and heading success with missing estimates counted as misses. Hand-supplied contacts test geometry alone. A complete field evaluation also needs independent, automatically detected contacts.
+
+Run `npm run test:unit` for projection, contact extraction, body fitting and scoring regressions. The fixture in `01_frontend/tests/pose-benchmark.test.mjs` includes a camera pan, motion, an occluded wheel, a lost transform and a new anchor.
