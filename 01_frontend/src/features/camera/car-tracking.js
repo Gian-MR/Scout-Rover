@@ -1,3 +1,4 @@
+import { motionPrompt } from "./rover-mask.js";
 import { containsPoint, createRoverAssociation } from "../../../../vision/rover-tracking/rover-association.js";
 import { createRoverOverlaySmoother } from "../../../../vision/rover-tracking/rover-overlay.js";
 import { createReplaySelection } from "../../../../vision/rover-tracking/replay-selection.js";
@@ -35,6 +36,7 @@ export function createCarTracking(onChange, {
   let inFlight = null;
   let pending = null;
   let measured = null;
+  let maskReference = null;
   let state = "waiting";
   let lastFrameAt = null;
   let lastSampleAt = -Infinity;
@@ -55,7 +57,7 @@ export function createCarTracking(onChange, {
     if (!keepSelection) selection = null;
     restoring = selection !== null;
     generation++;
-    pending = measured = null;
+    pending = measured = maskReference = null;
     inFlight?.abort();
     lastFrameAt = null;
     lastSampleAt = -Infinity;
@@ -165,7 +167,7 @@ export function createCarTracking(onChange, {
     // A pending search still describes the same feed and can update a new lock.
     // Discard work carrying the previous lock's mask or motion history.
     if (state === "confirmed" || state === "recovering") generation++;
-    measured = null;
+    measured = maskReference = null;
     motion.reset();
     overlayPosition = null;
     smoother.reset();
@@ -199,6 +201,7 @@ export function createCarTracking(onChange, {
     expire,
     setSkeleton(enabled) {
       skeletonEnabled = enabled;
+      maskReference = null;
       const observation = association.observation;
       const box = observation.box ?? bestCandidate(observation.candidates);
       wheelOverlay = enabled && stillFrame && box ? estimateSkeleton(box) : null;
@@ -291,8 +294,8 @@ export function createCarTracking(onChange, {
           frame.height = height;
         }
         let maskFrame = null;
-        // The previous mask may finish while YOLO runs. Capture the pixels now,
-        // then check for a free request slot once we have this frame's box.
+        // A motion prompt and the current detection must use the same pixels.
+        // If the last measurement is unreliable, wait for this frame's box.
         if (videoFrame && mask.canCapture) {
           const snapshot = document.createElement("canvas");
           const maskScale = Math.min(1, 1280 / Math.max(media.width, media.height));
@@ -304,6 +307,17 @@ export function createCarTracking(onChange, {
           };
         }
         context.drawImage(maskFrame?.drawable ?? media.drawable, 0, 0, width, height);
+        if (maskFrame && state === "confirmed" && mask.canSample(sampledAt)) {
+          const prompt = motionPrompt(maskReference, maskFrame, sampledAt);
+          if (prompt) {
+            maskFrame.projected = true;
+            maskFrame.roverOverlay = {
+              observation: { state: "confirmed", box: prompt.box, candidates: [] },
+              wheels: prompt.wheels, heading: maskReference.heading,
+            };
+            void mask.sample(maskFrame, prompt.box, sampledAt, prompt.wheels);
+          }
+        }
         lastSampleAt = sampledAt;
         lastSampleKey = sampleKey(media);
         const evidence = motion.evidence(sample);
@@ -343,7 +357,11 @@ export function createCarTracking(onChange, {
           state: observation.state, measured: !!detected, confidence: observation.box?.confidence ?? null,
           headingSource: heading?.source ?? null, candidates: observation.candidates.length,
         }, { ...observation, wheels: wheelOverlay?.points ?? null, heading });
-        if (maskFrame && detected) {
+        maskReference = maskFrame && detected ? {
+          id: media.id, position: sample?.position, time: sampledAt, box: observation.box,
+          wheels: wheelOverlay?.points, heading,
+        } : null;
+        if (maskFrame && detected && !maskFrame.projected) {
           maskFrame.roverOverlay = { observation, wheels: wheelOverlay?.points ?? null, heading };
           sampleMask(maskFrame, observation.box, sampledAt);
         }

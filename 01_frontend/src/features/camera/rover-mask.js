@@ -15,6 +15,19 @@ const models = {
   edgesam: { name: "EdgeSAM-3x", endpoint: "/api/vision/mask-edgesam" },
 };
 
+// Start a crop alongside detection when thumbnail motion still connects this
+// frame directly to a recent detector measurement. Never chain predictions.
+export function motionPrompt(reference, frame, time) {
+  if (!reference?.id || !sameTimeline(reference, frame) || frame.id.sequence <= reference.id.sequence ||
+      time < reference.time || time - reference.time > 125) return null;
+  const shift = motionBetween(reference.position, frame.position);
+  if (!shift) return null;
+  const box = projectBox(reference.box, shift);
+  if (box.width * box.height < reference.box.width * reference.box.height * 0.9) return null;
+  const wheels = reference.wheels?.map(({ x, y }) => ({ x: x + shift.x, y: y + shift.y }));
+  return { box, wheels };
+}
+
 export function liveMaskCrop({ crop, box, frame }, current, position, age) {
   if (age > maxLiveAge) return null;
   const motion = motionBetween(frame.position, position);
@@ -77,6 +90,16 @@ function outline(values, width, height) {
   if (!visible) return null;
   context.putImageData(image, 0, 0);
   return canvas;
+}
+
+function encodeCrop(input, still) {
+  // On busy video feeds the browser can defer toBlob until after the mask
+  // expires. Only encode the bounded (at most 512²) live crop immediately.
+  if (still || !input.toDataURL) return new Promise((done) => input.toBlob(done, "image/jpeg", 0.92));
+  const encoded = input.toDataURL("image/jpeg", 0.92).split(",")[1];
+  const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(encoded)
+    : Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
+  return new Blob([bytes], { type: "image/jpeg" });
 }
 
 export function createRoverMask(status, getSource, onChange, clock = performance, observe, profiles) {
@@ -148,7 +171,7 @@ export function createRoverMask(status, getSource, onChange, clock = performance
       report(ready ? "Core ML" : "starting Core ML");
       try {
         const { input, prompt, headers, crop } = prepareRoverCrop(frame, box, wheels);
-        const body = await new Promise((resolve) => input.toBlob(resolve, "image/jpeg", 0.92));
+        const body = await encodeCrop(input, frame.still);
         if (pending !== job) return;
         if (!body) throw new Error("Rover crop could not be encoded");
         const signal = AbortSignal.any([job.abort.signal, AbortSignal.timeout(ready ? 12000 : 240000)]);
@@ -188,7 +211,7 @@ export function createRoverMask(status, getSource, onChange, clock = performance
         result = { frame, box, crop, canvas, sampledAt: now };
         observe?.(frame, "mask", {
           model: selected === "mobilesam" ? "mobilesam-1a87f0e" : "edgesam-3x-32266dd",
-          width, height, visible: !!canvas, backend: "Core ML",
+          width, height, visible: !!canvas, backend: "Core ML", prompt: frame.projected ? "motion" : "detection",
         }, { crop });
         report(canvas ? "Core ML" : "no outline found");
         onChange();
