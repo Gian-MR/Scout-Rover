@@ -121,3 +121,14 @@ test("overlay reordering switches the displayed end and suppresses a sideways ar
   assert.equal(alignHeading(heading, points, [...points.slice(1), points[0]], frame), null);
   assert.equal(alignHeading(heading, points, null, frame), null);
 });
+
+test("a still retry needs two consistent wing fits along the original axle direction", async () => {
+  const { agreeStillFront } = await import("../../vision/rover-tracking/rover-heading.js");
+  const fit = (degrees, front) => ({ points: wheels(degrees), front });
+  assert.equal(agreeStillFront(wheels(), [fit(3, 0), fit(178, 1)], frame), 0);
+  assert.equal(agreeStillFront(wheels(), [fit(3, 0)], frame), null);
+  assert.equal(agreeStillFront(wheels(), [fit(3, 0), fit(-4, 0), fit(180, 0)], frame), null);
+  assert.equal(agreeStillFront(wheels(), [fit(88, 0), fit(89, 0)], frame), null);
+  assert.equal(agreeStillFront(wheels(), [fit(5, 0), fit(179, null)], frame), null);
+  assert.equal(agreeStillFront(null, [fit(0, 0), fit(0, 0)], frame), null);
+});

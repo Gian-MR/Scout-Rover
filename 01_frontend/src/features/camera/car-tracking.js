@@ -3,7 +3,7 @@ import { createRoverOverlaySmoother } from "../../../../vision/rover-tracking/ro
 import { createReplaySelection } from "../../../../vision/rover-tracking/replay-selection.js";
 import { createRoverMotion, motionBetween, projectBox, trackWheelPoints } from "../../../../vision/rover-tracking/rover-motion.js";
 import { createWheelEstimator } from "../../../../vision/rover-tracking/rover-wheels.js";
-import { alignHeading, createHeadingTracker, createWingDetector } from "../../../../vision/rover-tracking/rover-heading.js";
+import { agreeStillFront, alignHeading, createHeadingTracker, createWingDetector } from "../../../../vision/rover-tracking/rover-heading.js";
 
 const sampleInterval = 250;
 const coreMLSampleInterval = 0;
@@ -81,9 +81,25 @@ export function createCarTracking(onChange, {
     }
   }
 
+  function stillFront(box, points) {
+    const fits = [];
+    const retry = document.createElement("canvas");
+    for (const width of [320, 512, 1024]) {
+      const height = Math.round(width * stillFrame.height / stillFrame.width);
+      if (width >= stillFrame.width || height > 2048 || height < 1) continue;
+      retry.width = width;
+      retry.height = height;
+      retry.getContext("2d").drawImage(stillFrame.drawable, 0, 0, width, height);
+      const retryPoints = estimateWheels(retry, box);
+      if (retryPoints) fits.push({ points: retryPoints, front: detectWing(retry, box, retryPoints) });
+    }
+    return agreeStillFront(points, fits, frame);
+  }
+
   function estimateSkeleton(box, sample = null) {
     const points = estimateWheels(frame, box);
-    const measured = points ? detectWing(frame, box, points) : null;
+    let measured = points ? detectWing(frame, box, points) : null;
+    if (stillFrame && points && measured === null) measured = stillFront(box, points);
     // A fresh four-wheel fit supported by a wing takes priority, especially
     // as the full car comes back into view after a clipped observation.
     if (sample && measured === null) {
