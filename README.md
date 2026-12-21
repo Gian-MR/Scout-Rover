@@ -1,5 +1,7 @@
 # Scout-Rover
 
+[Local benchmark results and remaining field tests](docs/local-vision-results.md) · [2D waypoint simulation](simulation/README.md) · [Engineering roadmap](docs/roadmap/00-master-plan.md)
+
 Start the web app with `npm run dev`. Choose **Device camera**, open a video file, or select **Images**, then open the **Vision** panel in **Mission controls**.
 
 **YOLO MAE** uses Core ML for inference on Apple Silicon through the local Vite server. The camera status shows the active backend. Browser CPU inference is used if the native service is unavailable.
@@ -43,21 +45,22 @@ Enabled vision features analyze each photo when it opens. The rover mask starts 
 
 ## Check rover video tracking
 
-Run `node --test 01_frontend/tests/*.test.mjs 01_frontend/tests/tag-geometry.mjs` for the automated checks that need no recordings.
+Run `npm run test:unit` for the automated checks that need no recordings.
 
 For the Playwright checks, start `npm run dev` locally on Apple Silicon with Chrome and Xcode installed. Set `STATION_URL` if the station is running somewhere other than `http://127.0.0.1:5173`. Pass the folder containing the original `IMG_1862.MOV`, `IMG_1863.MOV`, `IMG_1866.MOV` and `IMG_1869.MOV` files. Only the annotations are included in the repository.
 
 ```sh
-node 01_frontend/tests/rover-video.mjs "$HOME/Downloads"
-MASK_MODEL=edgesam node 01_frontend/tests/rover-video.mjs "$HOME/Downloads"
-node 01_frontend/tests/rover-segmentation.mjs "$HOME/Downloads"
-node 01_frontend/tests/rover-skeleton.mjs "$HOME/Downloads"
-node 01_frontend/tests/rover-heading.mjs "$HOME/Downloads"
+assets="$HOME/Downloads/Scout Assets"
+node 01_frontend/tests/rover-video.mjs "$assets"
+MASK_MODEL=edgesam node 01_frontend/tests/rover-video.mjs "$assets"
+node 01_frontend/tests/rover-segmentation.mjs "$assets"
+node 01_frontend/tests/rover-skeleton.mjs "$assets"
+node 01_frontend/tests/rover-heading.mjs "$assets"
 ```
 
 The playback test selects the rover once per clip and checks the visible overlay through exits and returns. On IMG_1869 it also checks the lock and the visible skeleton in front and rear views. The segmentation test compares both models against the same hand-marked frames using fixed detector boxes and wheel prompts. The skeleton test estimates the wheels again on 30 selected crops. It counts missing skeletons and body lines more than 20° from the manually reviewed axis as misses.
 
-The heading test also expects the 22 original photos in `$HOME/Downloads/RC cars/`. It runs the tracker at successive media timestamps with Core ML, measures 360° heading against marked axle centers, and selects each car in a photo independently. It writes a local gallery and JSON diagnostics under `test-results/rover-heading/`. Open `index.html` to inspect the overlays.
+The heading test also expects the 22 original photos in `$assets/RC cars/`. It runs the tracker at successive media timestamps with Core ML, measures 360° heading against marked axle centers, and selects each car in a photo independently. It writes a local gallery and JSON diagnostics under `test-results/rover-heading/`. Open `index.html` to inspect the overlays.
 
 To replay just the new video, append `1869` to either the playback or heading command. Both accept a list of clip numbers. The heading test also accepts `photos`. See the [continuous tracking comparison](docs/rover-tracking-1869.md) and the [original heading benchmark](docs/rover-heading-results.md).
 
