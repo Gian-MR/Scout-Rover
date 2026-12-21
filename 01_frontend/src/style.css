@@ -1138,6 +1138,25 @@ section{scroll-margin-top:76px}main{max-width:1650px}.heading{border-bottom:1px 
 }
 
 .tools { flex-wrap: wrap; }
+.tools :is(#waypoint, #undoWaypoint, #block, #goal) {
+  flex-basis: calc(50% - 4px);
+}
+#waypointList {
+  margin: 12px 0 0;
+  padding-left: 24px;
+  max-height: 132px;
+  overflow: auto;
+  color: var(--muted);
+  font: 12px/1.85 var(--mono);
+}
+#waypointList [aria-current="step"] {
+  color: var(--mint);
+}
+#waypointList span { float: right; }
+#screen:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: -3px;
+}
 .tools #removeBarrier { flex-basis: 100%; }
 
 .telemetry-grid {

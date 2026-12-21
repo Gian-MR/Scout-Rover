@@ -212,10 +212,13 @@
               ><button id="block" aria-pressed="false">
                 <i data-icon="brick-wall"></i>Obstacle
               </button>
+              <button id="waypoint" type="button" aria-pressed="false">Add waypoint</button>
+              <button id="undoWaypoint" type="button" disabled>Undo waypoint</button>
               <button id="removeBarrier" type="button" aria-pressed="false" disabled>
                 Remove barrier
               </button>
             </div>
+            <ol id="waypointList" aria-label="Ordered stops" hidden></ol>
             <fieldset id="visionControls" class="vision-controls" hidden>
               <legend>Vision</legend>
               <button id="enableYolo" type="button" aria-pressed="true">YOLO MAE</button>
