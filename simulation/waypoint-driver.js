@@ -1,3 +1,4 @@
+import { planGroundRoute } from "./cost-route.js";
 import { planRoute } from "./plan-route.js";
 import { containsPoint, distance, expandRect, rayInterval } from "./geometry.js";
 import { GOAL_RADIUS, STOPPED_SPEED } from "./environment.js";
@@ -7,7 +8,9 @@ const cellSize = 0.5;
 const center = (cell) => ({ x: (cell.x + 0.5) * cellSize, y: (cell.y + 0.5) * cellSize });
 const cellAt = (point) => ({ x: Math.floor(point.x / cellSize), y: Math.floor(point.y / cellSize) });
 
-export function planWaypoints({ world, vehicle, start, goal, obstacles }) {
+export function planWaypoints(course) {
+  if (course.costs) return planGroundRoute(course);
+  const { world, vehicle, start, goal, obstacles } = course;
   const margin = Math.hypot(vehicle.length, vehicle.width) / 2 + 0.12;
   const expanded = obstacles.map((rect) => expandRect(rect, margin));
   const isClear = ({ x, y }) => x >= margin && x <= world.width - margin &&
