@@ -78,3 +78,38 @@ test("releasing the car invalidates pending video samples and their masks", asyn
   assert.equal(tracker.overlay.observation.box, null);
   assert.equal(tracker.position, null);
 });
+
+test("a busy detector samples only the newest waiting frame, even if playback stops", async (t) => {
+  const { tracker, pending } = await setup(t);
+  const inference = tracker.sample(frame(2), performance.now());
+  const sampled = [];
+  for (const key of [3, 4, 5]) {
+    await tracker.sample(() => { sampled.push(key); return frame(key)(); }, performance.now());
+  }
+  pending.resolve([next]);
+  await inference;
+  assert.deepEqual(sampled, [5]);
+});
+
+test("a source reset drops the pending sample and its late completion", async (t) => {
+  const { tracker, pending } = await setup(t);
+  const inference = tracker.sample(frame(2), performance.now());
+  let reused = false;
+  await tracker.sample(() => { reused = true; return frame(3)(); }, performance.now());
+  tracker.reset();
+  pending.resolve([next]);
+  await inference;
+  assert.equal(reused, false);
+  assert.equal(tracker.overlay.observation.candidates.length, 0);
+});
+
+test("a queued frame reuses its measured motion without capturing its pixels twice", async (t) => {
+  const { tracker, pending } = await setup(t);
+  click(tracker);
+  const inference = tracker.sample(frame(2), performance.now());
+  await tracker.sample(frame(3), performance.now());
+  const measured = tracker.position;
+  pending.resolve([next]);
+  await inference;
+  assert.equal(tracker.position, measured);
+});

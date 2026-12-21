@@ -1,3 +1,4 @@
+import { sameFrame, sameTimeline } from "../../../../shared/protocol/frame.js";
 import { $ } from "../../shared/dom.js";
 
 // Samples of the Inferno color map, ordered from far to near.
@@ -70,7 +71,8 @@ export function bindLiveDepth(getFrame, captureRoverOverlay, selectRover) {
   }
 
   function canPresent(current, submitted) {
-    return active === current && (!submitted.still || getFrame()?.key === submitted.key);
+    const latest = getFrame();
+    return active === current && (submitted.still ? sameFrame(latest, submitted) : sameTimeline(latest, submitted));
   }
 
   function nextFrame(current) {
@@ -79,7 +81,7 @@ export function bindLiveDepth(getFrame, captureRoverOverlay, selectRover) {
       animation = null;
       if (active !== current) return;
       const frame = getFrame();
-      if (document.hidden || !frame || frame.key === current.lastKey) {
+      if (document.hidden || !frame || sameFrame(frame, current.lastFrame)) {
         if (!current.images) nextFrame(current);
         return;
       }
@@ -88,7 +90,7 @@ export function bindLiveDepth(getFrame, captureRoverOverlay, selectRover) {
   }
 
   async function sampleFrame(current, frame) {
-    current.lastKey = frame.key;
+    current.lastFrame = frame;
     current.pending = frame;
     if (sample.width !== frame.width) sample.width = frame.width;
     if (sample.height !== frame.height) sample.height = frame.height;
@@ -109,7 +111,7 @@ export function bindLiveDepth(getFrame, captureRoverOverlay, selectRover) {
 
   function completeFrame(current, frame) {
     current.pending = null;
-    if (!frame.still || current.lastKey !== getFrame()?.key) nextFrame(current);
+    if (!frame.still || !sameFrame(frame, getFrame())) nextFrame(current);
   }
 
   async function nativeFrame(current, frame) {
@@ -124,7 +126,7 @@ export function bindLiveDepth(getFrame, captureRoverOverlay, selectRover) {
       });
       if (active !== current) return;
       if (response.status === 429) {
-        current.lastKey = null;
+        current.lastFrame = null;
         completeFrame(current, frame);
         return;
       }
@@ -188,7 +190,7 @@ export function bindLiveDepth(getFrame, captureRoverOverlay, selectRover) {
     const worker = new Worker(new URL("../../../../vision/depth/depth.worker.js", import.meta.url), { type: "module" });
     current.worker = worker;
     current.pending = null;
-    current.lastKey = null;
+    current.lastFrame = null;
     current.loadingWorker = true;
     worker.onmessage = ({ data }) => {
       if (active !== current) return;
@@ -212,7 +214,7 @@ export function bindLiveDepth(getFrame, captureRoverOverlay, selectRover) {
   }
 
   original.onclick = (event) => {
-    if (renderedFrame && (!renderedFrame.still || getFrame()?.key === renderedFrame.key)) {
+    if (renderedFrame && canPresent(active, renderedFrame)) {
       selectRover(event, original, renderedFrame);
     }
   };
@@ -232,7 +234,7 @@ export function bindLiveDepth(getFrame, captureRoverOverlay, selectRover) {
       worker: null,
       loadingWorker: false,
       pending: null,
-      lastKey: null,
+      lastFrame: null,
       sampleOverlay: null,
       images,
     };
@@ -251,6 +253,12 @@ export function bindLiveDepth(getFrame, captureRoverOverlay, selectRover) {
       images = source === "images";
       status.hidden = true;
     },
+    resetVideo() {
+      if (!active || active.images) return;
+      clearComparison();
+      setStatus("Waiting for depth frames");
+      nextFrame(active);
+    },
     changeImage() {
       if (!active?.images) return;
       clearComparison();
@@ -261,7 +269,7 @@ export function bindLiveDepth(getFrame, captureRoverOverlay, selectRover) {
       if (renderedMaskFrame) drawOriginal(renderedMaskFrame.frame, renderedMaskFrame.overlay);
     },
     refreshImageOverlay() {
-      if (renderedFrame?.still && getFrame()?.key === renderedFrame.key) {
+      if (renderedFrame?.still && sameFrame(getFrame(), renderedFrame)) {
         drawOriginal(renderedFrame, captureRoverOverlay(renderedFrame));
       }
     },

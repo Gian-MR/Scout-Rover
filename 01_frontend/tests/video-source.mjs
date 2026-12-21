@@ -181,6 +181,38 @@ try {
   await playing(240);
   await page.locator("#expand").click();
   await expect(page.locator(".viewer")).not.toHaveClass(/is-expanded/);
+  // Finish one depth request after a seek. It must never appear at the destination.
+  await page.getByRole("button", { name: "Pause video" }).click();
+  await timeline.fill("0.1");
+  await settled();
+  const started = Promise.withResolvers(), resume = Promise.withResolvers();
+  const secondRequest = Promise.withResolvers(), finish = Promise.withResolvers();
+  const third = Promise.withResolvers();
+  let count = 0;
+  await page.route("**/api/vision/depth", async (route) => {
+    if (++count === 1) {
+      started.resolve();
+      await resume.promise;
+    } else if (count === 2) {
+      secondRequest.resolve();
+      await finish.promise;
+    } else await third.promise;
+    await route.fulfill({ body: Buffer.from(new Float32Array([0, 1]).buffer),
+      headers: { "X-Depth-Width": "2", "X-Depth-Height": "1" } });
+  });
+  await page.locator("#liveDepth").click();
+  await started.promise;
+  await timeline.fill("0.8");
+  await settled();
+  resume.resolve();
+  await secondRequest.promise;
+  assert.equal(await page.locator("#depthComparison").isHidden(), true, "pre-seek depth was displayed");
+  finish.resolve();
+  await expect(page.locator("#depthComparison")).toBeVisible();
+  await timeline.fill("0.1");
+  await settled();
+  await expect(page.locator("#depthComparison")).toBeHidden();
+  third.resolve();
   await source.selectOption("images");
   await expect(page.locator("#videoToolbar")).toBeHidden();
   await expect(list.locator("option")).toHaveCount(0);

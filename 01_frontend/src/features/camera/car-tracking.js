@@ -33,10 +33,13 @@ export function createCarTracking(onChange, {
   let loadingDetector = null;
   let generation = 0;
   let inFlight = null;
+  let pending = null;
+  let measured = null;
   let state = "waiting";
   let lastFrameAt = null;
   let lastSampleAt = -Infinity;
   let lastSampleKey = null;
+  const sampleKey = (media) => media?.id ?? media?.key;
   let displayed = association.observation;
   let selection = null;
   let restoring = false;
@@ -52,6 +55,7 @@ export function createCarTracking(onChange, {
     if (!keepSelection) selection = null;
     restoring = selection !== null;
     generation++;
+    pending = measured = null;
     inFlight?.abort();
     lastFrameAt = null;
     lastSampleAt = -Infinity;
@@ -144,6 +148,7 @@ export function createCarTracking(onChange, {
     // A pending search still describes the same feed and can update a new lock.
     // Discard work carrying the previous lock's mask or motion history.
     if (state === "confirmed" || state === "recovering") generation++;
+    measured = null;
     motion.reset();
     overlayPosition = null;
     smoother.reset();
@@ -172,7 +177,7 @@ export function createCarTracking(onChange, {
     return loadingDetector;
   }
 
-  return {
+  const tracker = {
     reset,
     expire,
     setSkeleton(enabled) {
@@ -228,7 +233,7 @@ export function createCarTracking(onChange, {
     },
     async sample(getFrame, now, still = false) {
       lastFrameAt = now;
-      if (still && getFrame()?.key === lastSampleKey) return;
+      if (still && sampleKey(getFrame()) === lastSampleKey) return;
       if (!still) expire(now);
       const interval = detector?.backend === "Core ML" ? coreMLSampleInterval : sampleInterval;
       const detect = !inFlight && state !== "unavailable" && (still || now - lastSampleAt >= interval);
@@ -236,7 +241,16 @@ export function createCarTracking(onChange, {
       // need a thumbnail for frames that will actually have detections.
       const track = state === "confirmed" || (detect && (state === "recovering" || restoring));
       const videoFrame = !still && track ? getFrame() : null;
-      const sample = videoFrame && measureMotion(videoFrame, now);
+      if (videoFrame && sampleKey(videoFrame) !== measured?.key) {
+        const time = isReplay() && videoFrame.id ? videoFrame.id.mediaMs : now;
+        measured = { key: sampleKey(videoFrame), sample: measureMotion(videoFrame, time) };
+      }
+      const sample = videoFrame && measured?.sample;
+      if (inFlight) {
+        // Retain a reader, never a queue of large canvases. Read the newest
+        // pixels and their time together when the detector becomes free.
+        pending = { getFrame, still };
+      }
       if (!detect) return;
       const sampledGeneration = generation;
       inFlight = new AbortController();
@@ -245,11 +259,11 @@ export function createCarTracking(onChange, {
           show("loading");
           await prepareDetector();
         }
-        const sampledAt = clock.now();
         const media = videoFrame ?? getFrame();
+        const sampledAt = isReplay() && media?.id ? media.id.mediaMs : clock.now();
         if (
           generation !== sampledGeneration || !media || media.still !== still ||
-          (!still && sampledAt - lastFrameAt > maxFrameAge) || lastSampleKey === media.key
+          (!still && sampledAt - lastFrameAt > maxFrameAge) || lastSampleKey === sampleKey(media)
         ) return;
 
         const scale = Math.min(1, maxSampleWidth / media.width);
@@ -274,7 +288,7 @@ export function createCarTracking(onChange, {
         }
         context.drawImage(maskFrame?.drawable ?? media.drawable, 0, 0, width, height);
         lastSampleAt = sampledAt;
-        lastSampleKey = media.key;
+        lastSampleKey = sampleKey(media);
         const evidence = motion.evidence(sample);
         const { box: locked, candidates } = association.observation;
         // Only use a recorded position close to the destination time.
@@ -297,7 +311,10 @@ export function createCarTracking(onChange, {
           motion.confirm(sample, observation.box);
           selection?.remember(sample.position.image, observation.box, sampledAt);
         }
-        if (observation.state === "lost") motion.reset();
+        if (observation.state === "lost") {
+          measured = null;
+          motion.reset();
+        }
         stillFrame = still ? media : null;
         const box = observation.box ?? (observation.state === "recovering" ? null : bestCandidate(observation.candidates));
         wheelOverlay = skeletonEnabled && box ? estimateSkeleton(box, detected ? sample : null) : null;
@@ -319,7 +336,11 @@ export function createCarTracking(onChange, {
         }
       } finally {
         inFlight = null;
+        const next = pending;
+        pending = null;
+        if (next) void tracker.sample(next.getFrame, clock.now(), next.still);
       }
     },
   };
+  return tracker;
 }

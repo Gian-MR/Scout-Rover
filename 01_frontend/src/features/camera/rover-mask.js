@@ -1,3 +1,4 @@
+import { sameFrame, sameTimeline } from "../../../../shared/protocol/frame.js";
 import { followsBox } from "../../../../vision/rover-tracking/rover-association.js";
 import {
   motionBetween, projectBox, registerSilhouette, resemblesRover,
@@ -136,7 +137,7 @@ export function createRoverMask(status, getSource, onChange, clock = performance
       lastSampleAt = now;
       const job = { abort: new AbortController() };
       pending = job;
-      if (result?.frame.key !== frame.key && frame.still) result = null;
+      if (!sameFrame(result?.frame, frame) && frame.still) result = null;
       if (!frame.still) snapshot = { ...frame, maskSnapshot: true };
       report(ready ? "Core ML" : "starting Core ML");
       try {
@@ -189,10 +190,10 @@ export function createRoverMask(status, getSource, onChange, clock = performance
       }
     },
     draw(ctx, frame, width, height, box, exact = false, position = null) {
-      if (!result?.canvas || !box || !frame) return;
+      if (!result?.canvas || !box || !sameTimeline(result.frame, frame)) return;
       let crop = result.crop;
       if (frame.still || exact) {
-        if (result.frame.key !== frame.key) return;
+        if (!sameFrame(result.frame, frame)) return;
       } else {
         crop = liveMaskCrop(result, box, position, clock.now() - result.sampledAt);
         if (!crop) return;
