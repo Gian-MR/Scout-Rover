@@ -247,6 +247,26 @@
               <i data-icon="rotate-ccw"></i>Clear course
             </button>
             <button id="exportScenario" type="button" disabled>Download scenario</button>
+            <details id="sessionPanel" class="session-panel" hidden>
+              <summary>Local session <span id="sessionCount"></span></summary>
+              <p id="sessionStatus" role="status"></p>
+              <div id="recordOptions">
+                <label><input type="checkbox" id="recordOverlays"> Include overlay coordinates</label>
+                <label id="videoOption"><input type="checkbox" id="recordVideo"> Include silent camera video</label>
+              </div>
+              <div id="sessionReview" hidden>
+                <input type="range" id="sessionFrame" aria-label="Recorded frame" min="1" value="1">
+                <output id="frameReadout" for="sessionFrame"></output>
+              </div>
+              <div class="session-actions">
+                <button id="recordSession" type="button">Record</button>
+                <button id="openSession" type="button">Open JSON</button>
+                <input type="file" id="sessionFile" accept=".json" hidden>
+                <button id="saveSession" type="button" hidden>Save JSON</button>
+                <button id="saveVideo" type="button" hidden>Save video</button>
+                <button id="clearSession" type="button" hidden>Clear session</button>
+              </div>
+            </details>
             <details id="vehicleSetup" class="vehicle-setup">
               <summary>RC vehicle setup</summary>
               <p id="vehicleSettingsStatus" role="status">Example values. Enter your measured specs.</p>

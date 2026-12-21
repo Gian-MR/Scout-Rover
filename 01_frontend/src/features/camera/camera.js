@@ -1,3 +1,4 @@
+import { bindSessionPanel } from "../session/session-panel.js";
 import { createFrameTimeline } from "../../../../shared/protocol/frame.js";
 import { $, icons } from "../../shared/dom.js";
 import { log } from "../session/activity.js";
@@ -13,7 +14,7 @@ import { bindVideoPlayback } from "./video-playback.js";
 import { frameFit, readVideoFrame } from "./video-frame.js";
 export let source = "demo";
 export let detected = null;
-const timeline = createFrameTimeline(crypto.randomUUID(), source);
+let timeline, session;
 const screen = $("screen");
 export const video = $("video");
 // Lock, heading and mask ages must stop advancing while a clip is paused.
@@ -47,17 +48,22 @@ function selectRoverAt(event, surface, frame) {
   const x = (event.clientX - bounds.left - viewport.left) / viewport.width;
   const y = (event.clientY - bounds.top - viewport.top) / viewport.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return false;
-  return carTracking.select({ x, y }, trackingClock.now(), frame.still);
+  const handled = carTracking.select({ x, y }, trackingClock.now(), frame.still);
+  if (handled) session.observe(frame, "selection", { state: carTracking.overlay.observation.state }, { x, y });
+  return handled;
 }
 
 export function bindCamera(onSourceChange, draw, onImageChange) {
+  let yoloEnabled = true;
+  session = bindSessionPanel(video);
+  timeline = createFrameTimeline(crypto.randomUUID(), source, undefined, (frame) => session.capture(frame, yoloEnabled));
   const playback = bindVideoPlayback(video);
   const maskStatus = $("maskStatus");
   roverMask = createRoverMask(maskStatus, () => source, () => {
     depth.refreshImageOverlay();
     depth.refreshMaskOverlay();
     draw();
-  }, trackingClock);
+  }, trackingClock, session.observe);
   const depth = bindLiveDepth(() => roverMask.depthFrame ?? getFrame(), (frame) => {
     const { observation, wheels, heading } = frame.roverOverlay ?? carTracking.overlay;
     const geometry = tagTelemetry.roverGeometry;
@@ -70,12 +76,13 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
       }
       if (frame.still && tagEnabled()) drawTag(ctx, tag, frame, width, height);
     };
-  }, selectRoverAt);
+  }, selectRoverAt, session.observe);
   const tagToggle = $("enableAprilTag");
   const markerLink = $("markerLink");
   const tagEnabled = () => tagToggle.getAttribute("aria-pressed") === "true";
   function updateTag(frame, now) {
     detected = tagEnabled() && frame ? detectAprilTag(frame.drawable) : null;
+    if (tagEnabled() && frame) session.observe(frame, "tag", { model: "36h11", found: !!detected }, detected);
     tagTelemetry.update(detected, frame, now);
   }
 
@@ -91,7 +98,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
 
   imageSource = bindImageSource((frame, file, replacing) => {
     resetTracking();
-    updateTag(frame, performance.now());
+    updateTag(timeline.identify(frame), performance.now());
     depth.changeImage();
     onImageChange(file, replacing);
   });
@@ -102,7 +109,6 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   const maskToggle = $("enableMask");
   const maskModel = $("maskModel");
   roverMask.setModel(maskModel.value);
-  let yoloEnabled = true;
   let skeletonEnabled = true;
   let maskEnabled = false;
   let videoFrameCallback = null;
@@ -134,6 +140,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   }
 
   carTracking = createCarTracking(updateCarStatus, {
+    observe: session.observe,
     clock: trackingClock,
     isReplay: () => source === "clip",
     mask: roverMask,
@@ -249,6 +256,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   let clips = [];
 
   function showSource(s) {
+    session.changeSource(s);
     release();
     source = s;
     timeline.reset(s);

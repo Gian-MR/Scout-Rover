@@ -329,19 +329,57 @@ section {
 .screen:not(.live) {
   aspect-ratio: 5 / 3;
 }
+.session-panel,
 .vehicle-setup {
   margin-top: 16px;
   border-top: 1px solid var(--line);
 }
+.session-panel summary,
 .vehicle-setup summary {
   cursor: pointer;
   padding-block: 12px;
   font-size: 14px;
 }
+.session-panel p,
 .vehicle-setup p {
   margin: 0 0 10px;
   color: var(--muted);
   font-size: 12px;
+}
+.session-panel {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.session-panel label:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+}
+.session-panel input {
+  accent-color: var(--mint);
+  margin: 0;
+}
+.session-panel input[type="range"] {
+  width: 100%;
+  height: 32px;
+}
+#sessionCount, #frameReadout {
+  color: var(--mint);
+  font: 12px/1.6 var(--mono);
+  overflow-wrap: anywhere;
+}
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.session-actions button {
+  flex: auto;
+  font-size: 12px;
+  padding-inline: 8px;
 }
 .vehicle-setup p[data-error="true"] {
   color: #ff9292;

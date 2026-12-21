@@ -12,7 +12,7 @@ const maxSampleWidth = 640;
 const motionEdge = 288;
 
 export function createCarTracking(onChange, {
-  loadDetector, mask, redraw, clock = performance, isReplay = () => false,
+  loadDetector, mask, redraw, observe, clock = performance, isReplay = () => false,
 }) {
   const association = createRoverAssociation();
   const frame = document.createElement("canvas");
@@ -298,7 +298,9 @@ export function createCarTracking(onChange, {
         const boxes = await detector.detect(frame, inFlight.signal, focus);
         if (generation !== sampledGeneration) return;
         if (!still) association.expire(clock.now());
+        const previous = association.observation;
         let observation = association.update(boxes, sampledAt, evidence);
+        if (observation === previous) return;
         if (restoring && sample) {
           const match = selection.match(sample.position.image, observation.candidates, sampledAt);
           if (match && association.select(observation.candidates.indexOf(match))) {
@@ -319,6 +321,11 @@ export function createCarTracking(onChange, {
         const box = observation.box ?? (observation.state === "recovering" ? null : bestCandidate(observation.candidates));
         wheelOverlay = skeletonEnabled && box ? estimateSkeleton(box, detected ? sample : null) : null;
         const heading = updateOverlay(observation, sample?.position ?? null, sampledAt);
+        observe?.(media, "tracking", {
+          model: "rc-car-yolo26n-mae148-v5", backend: detector.backend,
+          state: observation.state, measured: !!detected, confidence: observation.box?.confidence ?? null,
+          headingSource: heading?.source ?? null, candidates: observation.candidates.length,
+        }, { ...observation, wheels: wheelOverlay?.points ?? null, heading });
         if (maskFrame && detected) {
           maskFrame.roverOverlay = { observation, wheels: wheelOverlay?.points ?? null, heading };
           sampleMask(maskFrame, observation.box, sampledAt);

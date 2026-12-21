@@ -17,7 +17,7 @@ const palette = Array.from({ length: 256 }, (_, index) => {
   return inferno[low].map((color, channel) => color + (inferno[high][channel] - color) * (position - low));
 });
 
-export function bindLiveDepth(getFrame, captureRoverOverlay, selectRover) {
+export function bindLiveDepth(getFrame, captureRoverOverlay, selectRover, observe) {
   const toggle = $("liveDepth");
   const comparison = $("depthComparison");
   const status = $("depthStatus");
@@ -178,6 +178,10 @@ export function bindLiveDepth(getFrame, captureRoverOverlay, selectRover) {
     renderedMaskFrame = frame.maskSnapshot ? { frame, overlay } : null;
     map.getContext("2d").drawImage(heatmap, 0, 0, map.width, map.height);
     renderedFrame = frame;
+    observe?.(frame, "depth", {
+      model: backend === "coreml" ? "depth-v2-small-f16-cfef6f6" : "depth-v2-small-int8-4472b73",
+      backend, width, height, low, high,
+    });
     comparison.dataset.frame = frame.key;
     comparison.dataset.backend = backend;
     comparison.hidden = false;
