@@ -12,7 +12,7 @@ const maxSampleWidth = 640;
 const motionEdge = 288;
 
 export function createCarTracking(onChange, {
-  loadDetector, mask, redraw, observe, clock = performance, isReplay = () => false,
+  loadDetector, mask, redraw, observe, onSelectionChange, clock = performance, isReplay = () => false,
 }) {
   const association = createRoverAssociation();
   const frame = document.createElement("canvas");
@@ -145,6 +145,7 @@ export function createCarTracking(onChange, {
   }
 
   function changeSelection(now) {
+    onSelectionChange?.();
     // A pending search still describes the same feed and can update a new lock.
     // Discard work carrying the previous lock's mask or motion history.
     if (state === "confirmed" || state === "recovering") generation++;

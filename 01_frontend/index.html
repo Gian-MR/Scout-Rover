@@ -247,6 +247,30 @@
               <i data-icon="rotate-ccw"></i>Clear course
             </button>
             <button id="exportScenario" type="button" disabled>Download scenario</button>
+            <details id="profilePanel" class="vehicle-setup" hidden>
+              <summary>Rover profile · <span id="profileSummary">Generic</span></summary>
+              <label class="profile-select">Current lock
+                <select id="profileChoice" disabled></select>
+              </label>
+              <p>Select a rover to override its profile. Automatic matching needs Rover mask and two distinct views.</p>
+              <label class="profile-select">Edit slot
+                <select id="profileSlot"></select>
+              </label>
+              <form id="profileEditor">
+                <label class="profile-name">Profile name<input id="profileName" name="name" maxlength="40" required></label>
+                <details>
+                  <summary>Measured dimensions and limits</summary>
+                  <p>Optional. Leave unknown values blank.</p>
+                  <div id="profileFields"></div>
+                </details>
+                <button id="saveProfile" type="submit">Save profile</button>
+              </form>
+              <div class="session-actions">
+                <button id="addReference" type="button" disabled>Save masked view</button>
+                <button id="deleteProfile" type="button" disabled>Delete profile</button>
+              </div>
+              <p id="profileMessage" role="status"></p>
+            </details>
             <details id="sessionPanel" class="session-panel" hidden>
               <summary>Local session <span id="sessionCount"></span></summary>
               <p id="sessionStatus" role="status"></p>

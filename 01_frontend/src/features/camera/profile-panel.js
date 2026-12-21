@@ -1,0 +1,130 @@
+import { $ } from "../../shared/dom.js";
+import {
+  addReference, createProfileMatcher, describeVehicle, measurements, vehicleProfile,
+} from "../../../../vision/rover-tracking/vehicle-profile.js";
+
+const storageKey = "scout-rover.profiles.v1";
+
+export function bindProfiles(observe) {
+  const panel = $("profilePanel"), summary = $("profileSummary"), message = $("profileMessage");
+  const choice = $("profileChoice"), slot = $("profileSlot"), editor = $("profileEditor");
+  const add = $("addReference"), remove = $("deleteProfile");
+  const profiles = [null, null, null];
+  const matcher = createProfileMatcher();
+  let view = null, automatic = null, locked = false, lastFrame = null;
+  for (const [key, title] of Object.entries(measurements)) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    Object.assign(input, { type: "number", name: key, step: "any", min: "0" });
+    label.append(title, input);
+    $("profileFields").append(label);
+  }
+  try {
+    const stored = JSON.parse(localStorage.getItem(storageKey));
+    if (Array.isArray(stored)) {
+      profiles.forEach((_, i) => { if (stored[i]) profiles[i] = vehicleProfile(stored[i]); });
+    }
+  } catch {
+    // A bad local entry cannot supply dimensions.
+    profiles.fill(null);
+  }
+
+  function render(frame = null) {
+    const auto = choice.value === "auto";
+    const index = auto ? automatic : choice.value === "generic" ? null : Number(choice.value);
+    const profile = locked ? profiles[index] : null;
+    const source = !profile ? "generic" : auto ? "automatic" : "manual";
+    const label = profile ? profile.name + " · " + source : "Generic";
+    if (summary.textContent !== label) summary.textContent = label;
+    choice.disabled = !locked;
+    const current = profiles[slot.selectedIndex];
+    remove.disabled = !current;
+    add.disabled = !current || !view || current.views.length >= 8;
+    if (frame) observe(frame, "profile", { source, slot: profile ? index : null });
+  }
+
+  function resetView() {
+    automatic = matcher.reset();
+    view = null;
+    render();
+  }
+
+  function showSlot() {
+    const profile = profiles[slot.selectedIndex];
+    for (const field of editor.elements) {
+      if (field.name) field.value = profile?.[field.name] ?? "";
+    }
+    message.textContent = profile
+      ? `${profile.views.length} of 8 views saved. Use full views from different angles.`
+      : "Save a profile before adding views. Only measurements and visual features stay in this browser.";
+    render();
+  }
+
+  function refresh(index) {
+    slot.replaceChildren();
+    choice.replaceChildren(new Option("Automatic", "auto"), new Option("Generic", "generic"));
+    profiles.forEach((profile, i) => {
+      slot.add(new Option((i + 1) + " · " + (profile?.name ?? "Empty"), i));
+      if (profile) choice.add(new Option(profile.name, i));
+    });
+    slot.selectedIndex = index;
+    automatic = matcher.reset();
+    showSlot();
+  }
+
+  function save(profile) {
+    const index = slot.selectedIndex;
+    profiles[index] = profile;
+    refresh(index);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(profiles));
+    } catch {
+      message.textContent += " Storage unavailable. Changes apply only to this tab.";
+    }
+  }
+
+  editor.onsubmit = (event) => {
+    event.preventDefault();
+    try {
+      save(vehicleProfile({ ...Object.fromEntries(new FormData(editor)), views: profiles[slot.selectedIndex]?.views }));
+    } catch (error) { message.textContent = error.message; }
+  };
+  add.onclick = () => {
+    try {
+      save(addReference(profiles[slot.selectedIndex], view));
+    } catch (error) { message.textContent = error.message; }
+  };
+  remove.onclick = () => save(null);
+  choice.onchange = () => {
+    automatic = matcher.reset();
+    render(lastFrame);
+  };
+  slot.onchange = showSlot;
+  refresh(0);
+
+  return {
+    release() {
+      // A direct switch can go confirmed → confirmed without losing lock.
+      choice.value = "auto";
+      resetView();
+    },
+    changeSource(source) {
+      panel.hidden = source === "demo";
+    },
+    track(state, frame) {
+      lastFrame = frame;
+      const confirmed = state === "confirmed";
+      if (locked === confirmed) return;
+      locked = confirmed;
+      choice.value = "auto";
+      resetView();
+    },
+    resetView,
+    silhouette(frame, box, image, mask) {
+      if (!locked) return;
+      view = image ? describeVehicle(image, mask, box) : null;
+      automatic = choice.value === "auto" ? matcher.update(profiles, view) : null;
+      render(frame);
+    },
+  };
+}

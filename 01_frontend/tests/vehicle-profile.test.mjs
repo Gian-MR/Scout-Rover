@@ -1,0 +1,71 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createProfileMatcher, describeVehicle, vehicleProfile, addReference } from "../../vision/rover-tracking/vehicle-profile.js";
+
+const box = { x: 0.2, y: 0.2, width: 0.5, height: 0.5 };
+const yellow = [245, 216, 20], orange = [231, 93, 23], black = [16, 17, 17], green = [20, 240, 10];
+function view(color, side = false, background = black, bounds = box) {
+  const width = 64, height = 64;
+  const values = new Float32Array(width * height);
+  const data = new Uint8ClampedArray(values.length * 4);
+  for (let i = 0; i < values.length; i++) {
+    const x = i % width, y = Math.floor(i / width);
+    values[i] = x >= 8 && x < 56 && y >= (side ? 20 : 8) && y < (side ? 44 : 56);
+    data.set(values[i] ? color : background, i * 4);
+  }
+  return describeVehicle({ width, height, data }, values, bounds);
+}
+const profile = (name, color) => vehicleProfile({ name, views: [view(color), view(color, true)], wheelbase: 0.35 });
+const gallery = [profile("Buggy", yellow), profile("Truck", black), profile("Orange", orange)];
+
+test("masked retrieval needs distinct views and ignores the floor", () => {
+  const match = createProfileMatcher();
+  assert.deepEqual(view(yellow, true, green), view(yellow, true));
+  assert.equal(match.update(gallery, view(yellow)), null);
+  assert.equal(match.update(gallery, view(yellow)), null);
+  assert.equal(match.update(gallery, view(yellow, true, green)), 0);
+  assert.equal(match.update(gallery, view(yellow, true)), 0);
+  assert.equal(match.update(gallery, view(green)), null, "changed shell invalidates the dimensions");
+  assert.equal(match.update(gallery, view(green, true)), null, "fourth vehicle stays generic");
+});
+
+test("similar shells, crossing cars, partial views and loss all withhold a match", () => {
+  const match = createProfileMatcher();
+  const similar = [gallery[0], profile("Other", [244, 214, 22])];
+  assert.equal(match.update(similar, view(yellow)), null);
+  assert.equal(match.update(similar, view(yellow, true)), null);
+  assert.equal(match.update(gallery, view(orange)), null);
+  assert.equal(match.update(gallery, view(black, true)), null);
+  assert.equal(match.update(gallery, view(black)), 1);
+  const partial = view(black, false, green, { ...box, x: 0 });
+  assert.equal(partial, null);
+  assert.equal(match.update(gallery, partial), null);
+  assert.equal(match.update(gallery, view(black, true)), null);
+  match.reset();
+  assert.equal(match.update(gallery, view(black)), null);
+});
+
+test("profiles never invent measurements or reuse invalid data", () => {
+  assert.deepEqual(vehicleProfile({ name: "  Test  ", wheelbase: "", rawPhoto: "discard" }), { name: "Test", views: [] });
+  for (const bad of [{ name: "" }, { name: "Car", wheelRadius: -1 }, { name: "Car", views: [null] },
+    { name: "Car", wheelbase: 1, length: 0.7 }]) assert.throws(() => vehicleProfile(bad));
+  const first = addReference(vehicleProfile({ name: "Test" }), view(orange));
+  assert.throws(() => addReference(first, view(orange)), /different/);
+  assert.throws(() => addReference(first, null));
+  assert.equal(first.views.length, 1);
+  assert.equal(createProfileMatcher().update([first], view(orange)), null);
+});
+
+test("shared dark tires do not overwhelm contrasting paint on a small part of the shell", () => {
+  function painted(amount, side) {
+    const bins = view(black, side);
+    bins[0] -= amount;
+    bins[5] = amount;
+    return bins;
+  }
+  const profiles = [0.04, 0.10].map((amount, i) =>
+    vehicleProfile({ name: "Car " + i, views: [painted(amount, false), painted(amount, true)] }));
+  const matcher = createProfileMatcher();
+  assert.equal(matcher.update(profiles, painted(0.10, false)), null);
+  assert.equal(matcher.update(profiles, painted(0.10, true)), 1);
+});

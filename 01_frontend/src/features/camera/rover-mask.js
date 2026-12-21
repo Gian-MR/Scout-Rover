@@ -79,7 +79,7 @@ function outline(values, width, height) {
   return canvas;
 }
 
-export function createRoverMask(status, getSource, onChange, clock = performance, observe) {
+export function createRoverMask(status, getSource, onChange, clock = performance, observe, profiles) {
   const colors = document.createElement("canvas");
   colors.width = colors.height = maxMaskEdge;
   const colorContext = colors.getContext("2d", { willReadFrequently: true });
@@ -100,6 +100,7 @@ export function createRoverMask(status, getSource, onChange, clock = performance
   }
 
   function clear(recovering = false) {
+    profiles?.resetView();
     const hadFrame = pending || result || snapshot;
     pending?.abort.abort();
     pending = waiting = result = snapshot = null;
@@ -176,11 +177,13 @@ export function createRoverMask(status, getSource, onChange, clock = performance
         }
         readyModels.add(selected);
         let values = new Float32Array(bytes);
-        if (!frame.still && width === maxMaskEdge && height === maxMaskEdge) {
+        let image = null;
+        if (width === maxMaskEdge && height === maxMaskEdge) {
           colorContext.drawImage(input, 0, 0, width, height);
-          const image = colorContext.getImageData(0, 0, width, height);
-          values = refineVideoMask(values, image, prompt, crop);
+          image = colorContext.getImageData(0, 0, width, height);
+          if (!frame.still) values = refineVideoMask(values, image, prompt, crop);
         }
+        profiles?.silhouette(frame, box, image, values);
         const canvas = outline(values, width, height);
         result = { frame, box, crop, canvas, sampledAt: now };
         observe?.(frame, "mask", {

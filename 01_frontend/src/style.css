@@ -381,6 +381,30 @@ section {
   font-size: 12px;
   padding-inline: 8px;
 }
+#profilePanel .profile-select {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+#profileEditor > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+#profileSummary, #profileMessage {
+  overflow-wrap: anywhere;
+}
+#profileMessage {
+  margin-top: 10px;
+}
+#profileFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+#profileEditor summary {
+  font-size: 13px;
+}
 .vehicle-setup p[data-error="true"] {
   color: #ff9292;
 }
@@ -759,6 +783,7 @@ aside {
   color: var(--muted);
   font-size: 12px;
 }
+.profile-select select,
 .mask-model select,
 #gapList,
 #videoList {
@@ -769,6 +794,7 @@ aside {
   background: var(--panel);
   color: var(--text);
 }
+.profile-select select,
 .mask-model select,
 #gapList,
 #videoList,

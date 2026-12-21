@@ -1,3 +1,4 @@
+import { bindProfiles } from "./profile-panel.js";
 import { bindSessionPanel } from "../session/session-panel.js";
 import { createFrameTimeline } from "../../../../shared/protocol/frame.js";
 import { $, icons } from "../../shared/dom.js";
@@ -57,13 +58,14 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   let yoloEnabled = true;
   session = bindSessionPanel(video);
   timeline = createFrameTimeline(crypto.randomUUID(), source, undefined, (frame) => session.capture(frame, yoloEnabled));
+  const profiles = bindProfiles(session.observe);
   const playback = bindVideoPlayback(video);
   const maskStatus = $("maskStatus");
   roverMask = createRoverMask(maskStatus, () => source, () => {
     depth.refreshImageOverlay();
     depth.refreshMaskOverlay();
     draw();
-  }, trackingClock, session.observe);
+  }, trackingClock, session.observe, profiles);
   const depth = bindLiveDepth(() => roverMask.depthFrame ?? getFrame(), (frame) => {
     const { observation, wheels, heading } = frame.roverOverlay ?? carTracking.overlay;
     const geometry = tagTelemetry.roverGeometry;
@@ -115,6 +117,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   let lastMediaTime = null;
 
   function updateCarStatus(state, observation, sampledAt, hasSkeleton) {
+    profiles.track(state, getFrame());
     if (source === "clip") playback.observe(state, sampledAt, hasSkeleton);
     const searching = source === "images" ? "No car detected in this image" : "Waiting for a car";
     const description = {
@@ -141,6 +144,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
 
   carTracking = createCarTracking(updateCarStatus, {
     observe: session.observe,
+    onSelectionChange: profiles.release,
     clock: trackingClock,
     isReplay: () => source === "clip",
     mask: roverMask,
@@ -256,6 +260,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   let clips = [];
 
   function showSource(s) {
+    profiles.changeSource(s);
     session.changeSource(s);
     release();
     source = s;
