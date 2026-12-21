@@ -31,6 +31,7 @@ try {
   const nativeResponse = page.waitForResponse((response) => response.url().endsWith("/api/vision/yolo"), { timeout: 120000 });
   const [native, response] = await Promise.all([detections(), nativeResponse]);
   assert.equal(response.status(), 200);
+  assert.equal(response.request().headers()["content-type"], "application/x-scout-rgba");
   await page.route("**/api/vision/yolo", (route) => route.fulfill({ status: 503 }));
   const baseline = await detections();
 

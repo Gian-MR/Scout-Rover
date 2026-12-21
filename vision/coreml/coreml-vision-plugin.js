@@ -59,12 +59,14 @@ export function coreMLVision() {
     });
 
     server.middlewares.use(`/api/vision/${task}`, async (request, response) => {
-      if (request.method !== "POST" || !["image/jpeg", "image/png"].includes(request.headers["content-type"])) {
+      const type = request.headers["content-type"];
+      const rgba = task === "yolo" && type === "application/x-scout-rgba";
+      if (request.method !== "POST" || (!rgba && !["image/jpeg", "image/png"].includes(type))) {
         response.writeHead(415).end();
         return;
       }
       const size = Number(request.headers["content-length"]);
-      if (!Number.isInteger(size) || size <= 0 || size > maxFrameBytes) {
+      if (!Number.isInteger(size) || size <= 0 || size > maxFrameBytes || (rgba && size !== 640 * 640 * 4)) {
         response.writeHead(413).end();
         return;
       }
@@ -87,9 +89,16 @@ export function coreMLVision() {
       try {
         const chunks = [];
         for await (const chunk of request) chunks.push(chunk);
+        const image = Buffer.concat(chunks);
+        if (image.length !== size) throw new Error("Incomplete vision request");
         native ??= await launch();
         const runtime = native;
-        runtime.child.stdin.write(prompt + Buffer.concat(chunks).toString("base64") + "\n");
+        if (rgba) {
+          runtime.child.stdin.write("rgba\n");
+          runtime.child.stdin.write(image);
+        } else {
+          runtime.child.stdin.write(prompt + image.toString("base64") + "\n");
+        }
         const result = await runtime.lines.next();
         if (result.done || result.value === "error") throw new Error("Core ML returned no prediction");
         const [width, height, encoded] = result.value.split(" ");

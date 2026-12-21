@@ -132,14 +132,16 @@ function createFrameDetector() {
       context.drawImage(source, left, top, width, height);
 
       const content = { left, top, width, height };
+      // The loopback runner accepts exactly one opaque, padded RGBA frame.
+      // Avoid waiting for a PNG encoder while the next video frame is due.
+      const { data: pixels } = context.getImageData(0, 0, modelSize, modelSize);
       if (preferNative) {
         try {
-          const image = await new Promise((resolve) => frame.toBlob(resolve, "image/png"));
           signal?.throwIfAborted();
           const timeout = AbortSignal.timeout(nativeReady ? 5000 : 90000);
           const response = await fetch("/api/vision/yolo", {
             method: "POST",
-            body: image,
+            body: new Blob([pixels], { type: "application/x-scout-rgba" }),
             signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
           });
           if (response.status !== 429) {
@@ -161,7 +163,6 @@ function createFrameDetector() {
       browserModel ??= loadBrowserModel();
       const predict = await browserModel;
       signal?.throwIfAborted();
-      const { data: pixels } = context.getImageData(0, 0, modelSize, modelSize);
       const output = await predict(pixels);
       backend = "browser CPU";
       return boxesInVideo(output, content);
