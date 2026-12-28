@@ -22,22 +22,45 @@ function paintBin(r, g, b) {
 // pixels don't vote. Require dark tires/chassis and a unique paint match.
 export function matchRoverPaint(profiles, data) {
   const bins = Array(colors).fill(0);
+  const size = data.length / 4;
+  const edge = Math.sqrt(size);
+  let orange = 0, x = 0, y = 0;
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i], g = data[i + 1], b = data[i + 2];
     if (Math.max(r, g, b) < 80) bins[0]++;
-    else if (Math.max(r, g, b) - Math.min(r, g, b) >= 55) bins[paintBin(r, g, b)]++;
+    else if (r - b > 55 && g - b > 0.07 * (r - b) && g - b < 0.68 * (r - b)) {
+      // Orange shifts across the red/orange bin boundary in shadow.
+      orange++;
+      x += (i / 4) % edge + 0.5 - edge / 2;
+      y += Math.floor(i / 4 / edge) + 0.5 - edge / 2;
+    } else if (Math.max(r, g, b) - Math.min(r, g, b) >= 55) bins[paintBin(r, g, b)]++;
   }
-  const size = data.length / 4;
+  bins[5] += orange;
+  // The Vorza has broad orange panels and a painted wing. The HPI has
+  // smaller markings toward one end. Normalize by dark chassis area to
+  // reduce sensitivity to floor padding and use rotation-independent offset.
+  const coverage = orange / bins[0];
+  const offset = Math.hypot(x, y) / (orange * edge);
+  const sparse = coverage >= 0.035 && coverage <= 0.105 && offset >= 0.08;
   const [peak, second] = bins.slice(4).sort((a, b) => b - a);
-  if (!peak || bins[0] < size * 0.08 || peak < size * 0.04 ||
-      peak < second * 1.3 || peak < bins.slice(4).reduce((a, b) => a + b, 0) * 0.4) return null;
+  // Oblique views include more floor. For orange shells, use the chassis
+  // ratio above as corroboration instead of requiring 4% of the whole box.
+  const broad = coverage >= 0.12;
+  const orangeShell = peak === bins[5] && (sparse || broad);
+  const minimum = orangeShell ? (sparse ? 0.014 : 0.025) : 0.04;
+  if (!peak || bins[0] < size * 0.08 || peak < size * minimum ||
+      peak < second * (orangeShell ? 1.2 : 1.3) ||
+      peak < bins.slice(4).reduce((a, b) => a + b, 0) * 0.4) return null;
   const hue = bins.indexOf(peak, 4);
   const matches = [];
   profiles.forEach((profile, index) => {
     if (!profile) return;
-    const saved = profile.views.some(view =>
+    const preset = profile.name === losiName || profile.name === vorzaName || profile.name === hpiName;
+    const saved = !preset && profile.views.some(view =>
       view[hue] >= 0.06 && view[hue] === Math.max(...view.slice(4, colors)));
-    if (saved || (profile.name === losiName && hue === 6)) matches.push(index);
+    if (saved || (profile.name === losiName && hue === 6) ||
+        (profile.name === vorzaName && hue === 5 && broad) ||
+        (profile.name === hpiName && hue === 5 && sparse)) matches.push(index);
   });
   return matches.length === 1 ? matches[0] : null;
 }

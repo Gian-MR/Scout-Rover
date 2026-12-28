@@ -96,8 +96,38 @@ test("click matching distinguishes the yellow Losi, saved orange paint and ambig
     return data;
   };
   assert.equal(matchRoverPaint([losi, null], paint(yellow)), 0);
+  const vorza = vehicleProfile({ name: "HPI Vorza" });
+  assert.equal(matchRoverPaint([losi, vorza], paint(orange)), 1);
+  assert.equal(matchRoverPaint([losi, vorza], paint([210, 20, 20])), null);
+  assert.equal(matchRoverPaint([losi, vorza, gallery[2]], paint(orange)), null);
   assert.equal(matchRoverPaint([losi], paint(orange)), null);
   assert.equal(matchRoverPaint([losi, gallery[2]], paint(orange)), 1);
   assert.equal(matchRoverPaint([losi, gallery[0]], paint(yellow)), null);
   assert.equal(matchRoverPaint([losi], paint(black)), null);
+});
+
+test("orange panel coverage distinguishes the Vorza from HPI end markings", () => {
+  const cars = ["HPI Vorza", "HPI Firestorm"].map(name => vehicleProfile({ name }));
+  function crop(count, start) {
+    const data = new Uint8ClampedArray(64 * 64 * 4);
+    for (let i = 0; i < 4096; i++) {
+      const color = i >= start && i < start + count ? [215, 54, 25] : i < 1600 ? black : [182, 180, 178];
+      data.set(color, 4 * i);
+    }
+    return data;
+  }
+  assert.equal(matchRoverPaint(cars, crop(340, 1700)), 0);
+  assert.equal(matchRoverPaint(cars, crop(92, 450)), 1);
+  assert.equal(matchRoverPaint(cars, crop(92, 2000)), null);
+  assert.equal(matchRoverPaint(cars, crop(12, 450)), null);
+});
+
+test("an angled Vorza with floor padding still matches when orange covers only 3% of the crop", () => {
+  const data = new Uint8ClampedArray(64 * 64 * 4);
+  for (let i = 0; i < 4096; i++) {
+    const color = i < 987 ? black : i < 1125 ? orange : i < 1236 ? [100, 205, 255] : [182, 180, 178];
+    data.set(color, i * 4);
+  }
+  const cars = ["HPI Vorza", "HPI Firestorm"].map(name => vehicleProfile({ name }));
+  assert.equal(matchRoverPaint(cars, data), 0);
 });
