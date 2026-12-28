@@ -7,6 +7,9 @@ const differentView = 0.055;
 
 export const losiName = "Losi 8IGHT-T 2.0";
 
+export const vorzaName = "HPI Vorza";
+export const hpiName = "HPI Firestorm";
+
 function paintBin(r, g, b) {
   const peak = Math.max(r, g, b);
   const range = peak - Math.min(r, g, b);

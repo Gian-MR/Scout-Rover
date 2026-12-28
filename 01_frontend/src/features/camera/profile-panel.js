@@ -1,6 +1,6 @@
 import { $ } from "../../shared/dom.js";
 import {
-  addReference, createProfileMatcher, describeVehicle, losiName, matchRoverPaint, measurements, vehicleProfile,
+  addReference, createProfileMatcher, describeVehicle, hpiName, losiName, matchRoverPaint, measurements, vehicleProfile, vorzaName,
 } from "../../../../vision/rover-tracking/vehicle-profile.js";
 
 const storageKey = "scout-rover.profiles.v1";
@@ -16,7 +16,19 @@ export function bindProfiles(observe, onProfileChange) {
     length: 0.54864, width: 0.41402, height: 0.2032,
     wheelRadius: 0.0635, tireWidth: 0.0635, groundClearance: 0.05842,
   });
-  const profiles = [eightT, null, null];
+  const vorza = vehicleProfile({
+    name: vorzaName,
+    track: 0.26035, rearTrack: 0.254, wheelbase: 0.3302,
+    length: 0.4826, width: 0.3048, height: 0.1778,
+    wheelRadius: 0.04445, tireWidth: 0.04064, groundClearance: 0.03556,
+  });
+  const hpi = vehicleProfile({
+    name: hpiName,
+    track: 0.2667, rearTrack: 0.2667, wheelbase: 0.3048,
+    length: 0.508, width: 0.3302, height: 0.1524,
+    wheelRadius: 0.0508, tireWidth: 0.0508, groundClearance: 0.0508,
+  });
+  const profiles = [eightT, vorza, hpi];
   const matcher = createProfileMatcher();
   let view = null, automatic = null, locked = false, lastFrame = null;
   for (const [key, title] of Object.entries(measurements)) {
@@ -33,6 +45,16 @@ export function bindProfiles(observe, onProfileChange) {
         // A bad local entry cannot supply dimensions or take the other slots with it.
         try { profiles[i] = stored[i] ? vehicleProfile(stored[i]) : null; } catch { profiles[i] = null; }
       });
+      // Preserve saved views and edits when loading the original HPI preset.
+      for (const [index, profile] of profiles.entries()) {
+        if (profile?.name === "HPI" && (index === 2 || profile.wheelbase === hpi.wheelbase)) {
+          profile.name = hpiName;
+        }
+      }
+      if (stored[1] == null && !localStorage.getItem(storageKey + ".vorzaDeleted") &&
+          !profiles.some(profile => profile?.name === vorzaName)) profiles[1] = vorza;
+      if (stored[2] == null && !localStorage.getItem(storageKey + ".hpiDeleted") &&
+          !profiles.some(profile => profile?.name === hpi.name)) profiles[2] = hpi;
     }
   } catch {
     profiles.fill(null);
@@ -70,11 +92,14 @@ export function bindProfiles(observe, onProfileChange) {
     }
   }
 
-  $("loadEightT").onclick = () => {
-    fillEditor(eightT);
+  function loadPreset(profile) {
+    fillEditor(profile);
     presetLoaded = true;
     message.textContent = "Save to apply the preset to this slot and clear its reference views.";
-  };
+  }
+  $("loadEightT").onclick = () => loadPreset(eightT);
+  $("loadVorza").onclick = () => loadPreset(vorza);
+  $("loadHpi").onclick = () => loadPreset(hpi);
 
   function showSlot() {
     const profile = profiles[slot.selectedIndex];
@@ -107,6 +132,8 @@ export function bindProfiles(observe, onProfileChange) {
     refresh(index);
     try {
       localStorage.setItem(storageKey, JSON.stringify(profiles));
+      if (index === 2 && !profile) localStorage.setItem(storageKey + ".hpiDeleted", "1");
+      if (index === 1 && !profile) localStorage.setItem(storageKey + ".vorzaDeleted", "1");
     } catch {
       message.textContent += " Storage unavailable. Changes apply only to this tab.";
     }

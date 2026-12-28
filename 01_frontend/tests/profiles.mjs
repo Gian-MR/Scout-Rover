@@ -112,13 +112,28 @@ try {
   };
   await store(JSON.stringify([{ name: "Car A" }, { name: "" }, { name: "Car C" }]));
   await expect(slots).toHaveText(["1 · Car A", "2 · Empty", "3 · Car C"]);
+  await store(JSON.stringify([{ name: "Car A" }, null, null]));
+  await expect(slots).toHaveText(["1 · Car A", "2 · HPI Vorza", "3 · HPI Firestorm"]);
+  await store(JSON.stringify([null, { name: "Custom" }, null]));
+  await expect(slots).toHaveText(["1 · Empty", "2 · Custom", "3 · HPI Firestorm"]);
+  await store(JSON.stringify([null, null, { name: "HPI", wheelbase: 0.3048 }]));
+  await expect(slots.nth(2)).toHaveText("3 · HPI Firestorm");
   await store("{bad");
   await expect(slots).toHaveText(["1 · Empty", "2 · Empty", "3 · Empty"]);
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await expect(slots).toHaveText(["1 · Losi 8IGHT-T 2.0", "2 · Empty", "3 · Empty"]);
+  await expect(slots).toHaveText(["1 · Losi 8IGHT-T 2.0", "2 · HPI Vorza", "3 · HPI Firestorm"]);
   await ui("source").selectOption("images");
   await ui("profilePanel").locator(":scope > summary").click();
+  await ui("profileSlot").selectOption("2");
+  await expect(ui("profileName")).toHaveValue("HPI Firestorm");
+  const hpi = { track: 10.5, rearTrack: 10.5, wheelbase: 12, length: 20, width: 13,
+    height: 6, wheelRadius: 4 / 2, tireWidth: 2, groundClearance: 2 };
+  for (const [key, value] of Object.entries(hpi)) {
+    const meters = await ui("profileEditor").locator('[name="' + key + '"]').inputValue();
+    assert.ok(Math.abs(Number(meters) - value * 0.0254) < 1e-9, key);
+  }
+  await ui("profileSlot").selectOption("0");
   // Saving, adding a view and deleting another slot keep a manual override.
   detection.fill(0).set([128, 128, 512, 512, 0.9, 0]);
   side = false;
@@ -127,6 +142,8 @@ try {
   await expect(ui("carDetectionStatus")).toContainText("Car detected");
   await ui("screen").click();
   await expect(ui("addReference")).toBeEnabled();
+  await ui("profileChoice").selectOption("2");
+  await expect(ui("profileSummary")).toHaveText("HPI Firestorm · manual");
   await ui("profileChoice").selectOption("0");
   await ui("saveProfile").click();
   await expect(ui("profileSummary")).toHaveText("Losi 8IGHT-T 2.0 · manual");
@@ -135,6 +152,13 @@ try {
   await expect(ui("profileSummary")).toHaveText("Losi 8IGHT-T 2.0 · manual");
   await ui("profileChoice").selectOption("generic");
   await ui("profileSlot").selectOption("1");
+  await ui("loadVorza").click();
+  const vorza = { track: 10.25, rearTrack: 10, wheelbase: 13, length: 19, width: 12,
+    height: 7, wheelRadius: 3.5 / 2, tireWidth: 1.6, groundClearance: 1.4 };
+  for (const [key, value] of Object.entries(vorza)) {
+    const meters = await ui("profileEditor").locator('[name="' + key + '"]').inputValue();
+    assert.ok(Math.abs(Number(meters) - value * 0.0254) < 1e-9, key);
+  }
   await ui("profileName").fill("Car B");
   await ui("saveProfile").click();
   await expect(ui("profileChoice")).toHaveValue("generic");
@@ -145,6 +169,11 @@ try {
   await ui("deleteProfile").click();
   await expect(ui("profileChoice")).toHaveValue("auto");
   await expect(ui("profileSummary")).toHaveText("Generic");
+  await ui("profileSlot").selectOption("2");
+  await ui("deleteProfile").click();
+  await page.reload();
+  await expect(slots.nth(2)).toHaveText("3 · Empty");
+  await expect(slots.nth(1)).toHaveText("2 · Empty");
   assert.deepEqual(errors, []);
   console.log("Local profiles, masked references, override, unlock, persistence and deletion passed.");
 } finally {
