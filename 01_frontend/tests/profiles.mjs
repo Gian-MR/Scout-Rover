@@ -29,6 +29,31 @@ try {
     return canvas.toDataURL().split(",")[1];
   }), "base64");
   await ui("source").selectOption("images");
+  const yellowCar = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 320;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#222";
+    ctx.fillRect(0, 0, 320, 320);
+    ctx.fillStyle = "#efdf22";
+    ctx.fillRect(120, 100, 80, 120);
+    const original = CanvasRenderingContext2D.prototype.fillText;
+    window.labels = [];
+    CanvasRenderingContext2D.prototype.fillText = function (label, ...args) {
+      if (label.includes("Car confidence")) window.labels.push(label);
+      return original.call(this, label, ...args);
+    };
+    return canvas.toDataURL().split(",")[1];
+  });
+  await ui("imageFiles").setInputFiles({ name: "yellow.png", mimeType: "image/png", buffer: Buffer.from(yellowCar, "base64") });
+  await expect(ui("carDetectionStatus")).toContainText("Car detected");
+  await ui("screen").click();
+  await expect(ui("profileSummary")).toContainText("Losi 8IGHT-T 2.0 · automatic");
+  assert.ok(await page.evaluate(() => window.labels.some(label => label.startsWith("Losi 8IGHT-T 2.0"))));
+  await ui("screen").click();
+  await expect(ui("profileSummary")).toContainText("Generic");
+  await page.reload();
+  await ui("source").selectOption("images");
   await ui("enableMask").click();
   await ui("profilePanel").locator(":scope > summary").click();
   await expect(ui("profileName")).toHaveValue("Losi 8IGHT-T 2.0");

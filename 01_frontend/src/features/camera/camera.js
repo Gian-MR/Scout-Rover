@@ -21,7 +21,7 @@ export const video = $("video");
 // Lock, heading and mask ages must stop advancing while a clip is paused.
 const trackingClock = { now: () => source === "clip" ? video.currentTime * 1000 : performance.now() };
 const tagTelemetry = bindTagTelemetry();
-let carTracking, imageSource;
+let carTracking, imageSource, profiles;
 let stream = null,
   clipURL = "",
   sourceVersion = 0,
@@ -50,6 +50,7 @@ function selectRoverAt(event, surface, frame) {
   const y = (event.clientY - bounds.top - viewport.top) / viewport.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return false;
   const handled = carTracking.select({ x, y }, trackingClock.now(), frame.still);
+  if (handled) profiles.identify(frame, carTracking.overlay.observation.box);
   if (handled) session.observe(frame, "selection", { state: carTracking.overlay.observation.state }, { x, y });
   return handled;
 }
@@ -63,7 +64,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   let yoloEnabled = true;
   session = bindSessionPanel(video);
   timeline = createFrameTimeline(crypto.randomUUID(), source, undefined, (frame) => session.capture(frame, yoloEnabled));
-  const profiles = bindProfiles(session.observe, (profile) => {
+  profiles = bindProfiles(session.observe, (profile) => {
     carTracking.setProfile(profile);
     depth.refreshImageOverlay();
     draw();
@@ -83,7 +84,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
       roverMask.draw(ctx, frame, width, height, observation.box, true);
       if (yoloEnabled) {
         drawRoverTrack(ctx, observation, tagEnabled() ? geometry : null, frame, width, height,
-          skeletonEnabled ? wheels : null, heading);
+          skeletonEnabled ? wheels : null, heading, carTracking.profileName);
       }
       if (frame.still && tagEnabled()) drawTag(ctx, tag, frame, width, height);
     };
@@ -485,7 +486,7 @@ export function drawCameraOverlays(ctx, width, height) {
   if (carTracking) {
     const { observation, wheels, heading } = carTracking.overlay;
     roverMask.draw(ctx, frame, width, height, observation.box, false, carTracking.position);
-    drawRoverTrack(ctx, observation, tagTelemetry.roverGeometry, frame, width, height, wheels, heading);
+    drawRoverTrack(ctx, observation, tagTelemetry.roverGeometry, frame, width, height, wheels, heading, carTracking.profileName);
   }
   drawTag(ctx, detected, frame, width, height);
 }

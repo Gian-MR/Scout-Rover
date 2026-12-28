@@ -1,6 +1,6 @@
 import { frameFit } from "./video-frame.js";
 
-export function drawRoverTrack(ctx, observation, geometry, media, canvasWidth, canvasHeight, wheels, heading) {
+export function drawRoverTrack(ctx, observation, geometry, media, canvasWidth, canvasHeight, wheels, heading, profileName) {
   if (!observation || (!observation.box && !observation.candidates.length)) return;
   const frame = frameFit(media, canvasWidth, canvasHeight);
   if (!frame) return;
@@ -15,7 +15,7 @@ export function drawRoverTrack(ctx, observation, geometry, media, canvasWidth, c
   for (const candidate of observation.candidates) {
     drawDetection(ctx, frame, candidate, "#ff7474");
   }
-  if (observation.box) drawDetection(ctx, frame, observation.box, "#a1ffca", geometry);
+  if (observation.box) drawDetection(ctx, frame, observation.box, "#a1ffca", geometry, profileName);
   if (wheels) drawSkeleton(ctx, frame, wheels, observation.box && geometry?.heading ? null : heading);
   ctx.restore();
 }
@@ -85,7 +85,7 @@ function drawHeading(ctx, center, front, source) {
   ctx.restore();
 }
 
-function drawDetection(ctx, frame, box, color, geometry) {
+function drawDetection(ctx, frame, box, color, geometry, profileName) {
   const toCanvas = ({ x, y }) => ({
     x: frame.left + x * frame.width,
     y: frame.top + y * frame.height,
@@ -146,9 +146,10 @@ function drawDetection(ctx, frame, box, color, geometry) {
     }
   }
 
-  const label = Number.isFinite(box.confidence)
+  const detection = Number.isFinite(box.confidence)
     ? `Car confidence ${Math.round(box.confidence * 100)}%`
     : "RC car";
+  const label = profileName ? `${profileName} · ${detection}` : detection;
   const labelHeight = 20;
   const labelWidth = Math.min(ctx.measureText(label).width + 12, frame.width);
   if (labelWidth > 12 && frame.height >= labelHeight) {

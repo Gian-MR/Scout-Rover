@@ -1,12 +1,12 @@
 import { $ } from "../../shared/dom.js";
 import {
-  addReference, createProfileMatcher, describeVehicle, losiName, measurements, vehicleProfile,
+  addReference, createProfileMatcher, describeVehicle, losiName, matchRoverPaint, measurements, vehicleProfile,
 } from "../../../../vision/rover-tracking/vehicle-profile.js";
 
 const storageKey = "scout-rover.profiles.v1";
 
 export function bindProfiles(observe, onProfileChange) {
-  let active = null;
+  let active = null, paintMatch = null;
   const panel = $("profilePanel"), summary = $("profileSummary"), message = $("profileMessage");
   const choice = $("profileChoice"), slot = $("profileSlot"), editor = $("profileEditor");
   const add = $("addReference"), remove = $("deleteProfile");
@@ -38,7 +38,7 @@ export function bindProfiles(observe, onProfileChange) {
 
   function render(frame = null) {
     const auto = choice.value === "auto";
-    const index = auto ? automatic : choice.value === "generic" ? null : Number(choice.value);
+    const index = auto ? automatic ?? paintMatch : choice.value === "generic" ? null : Number(choice.value);
     const profile = locked ? profiles[index] ?? null : null;
     if (active !== profile) {
       active = profile;
@@ -84,6 +84,7 @@ export function bindProfiles(observe, onProfileChange) {
   }
 
   function refresh(index) {
+    paintMatch = null;
     slot.replaceChildren();
     choice.replaceChildren(new Option("Automatic", "auto"), new Option("Generic", "generic"));
     profiles.forEach((profile, i) => {
@@ -126,7 +127,19 @@ export function bindProfiles(observe, onProfileChange) {
   refresh(0);
 
   return {
+    identify(frame, box) {
+      if (!locked || !box || box.x < 0.01 || box.y < 0.01 ||
+          box.x + box.width > 0.99 || box.y + box.height > 0.99) return;
+      const crop = document.createElement("canvas");
+      crop.width = crop.height = 64;
+      const ctx = crop.getContext("2d");
+      ctx.drawImage(frame.drawable, box.x * frame.width, box.y * frame.height,
+        box.width * frame.width, box.height * frame.height, 0, 0, 64, 64);
+      paintMatch = matchRoverPaint(profiles, ctx.getImageData(0, 0, 64, 64).data);
+      render(frame);
+    },
     release() {
+      paintMatch = null;
       // A direct switch can go confirmed → confirmed without losing lock.
       choice.value = "auto";
       resetView();
@@ -138,6 +151,7 @@ export function bindProfiles(observe, onProfileChange) {
       lastFrame = frame;
       const confirmed = state === "confirmed";
       if (locked === confirmed) return;
+      paintMatch = null;
       locked = confirmed;
       choice.value = "auto";
       resetView();
@@ -147,6 +161,7 @@ export function bindProfiles(observe, onProfileChange) {
       if (!locked) return;
       view = image ? describeVehicle(image, mask, box) : null;
       automatic = choice.value === "auto" ? matcher.update(profiles, view) : null;
+      if (automatic !== null) paintMatch = null;
       render(frame);
     },
   };

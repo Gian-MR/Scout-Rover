@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createProfileMatcher, describeVehicle, vehicleProfile, addReference } from "../../vision/rover-tracking/vehicle-profile.js";
+import { createProfileMatcher, matchRoverPaint, describeVehicle, vehicleProfile, addReference } from "../../vision/rover-tracking/vehicle-profile.js";
 
 const box = { x: 0.2, y: 0.2, width: 0.5, height: 0.5 };
 const yellow = [245, 216, 20], orange = [231, 93, 23], black = [16, 17, 17], green = [20, 240, 10];
@@ -86,4 +86,18 @@ test("two underlit views can match with a strong alternative comparison but neve
   assert.equal(match.update(gallery, shaded(false)), null);
   assert.equal(match.update(gallery, shaded(true)), 0);
   assert.equal(match.update(gallery, view(green, true)), null);
+});
+
+test("click matching distinguishes the yellow Losi, saved orange paint and ambiguous cars", () => {
+  const losi = vehicleProfile({ name: "Losi 8IGHT-T 2.0" });
+  const paint = color => {
+    const data = new Uint8ClampedArray(400);
+    for (let i = 0; i < 100; i++) data.set(i % 4 ? black : color, i * 4);
+    return data;
+  };
+  assert.equal(matchRoverPaint([losi, null], paint(yellow)), 0);
+  assert.equal(matchRoverPaint([losi], paint(orange)), null);
+  assert.equal(matchRoverPaint([losi, gallery[2]], paint(orange)), 1);
+  assert.equal(matchRoverPaint([losi, gallery[0]], paint(yellow)), null);
+  assert.equal(matchRoverPaint([losi], paint(black)), null);
 });

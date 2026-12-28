@@ -5,6 +5,40 @@ const colors = 16;
 const maxViews = 8;
 const differentView = 0.055;
 
+export const losiName = "Losi 8IGHT-T 2.0";
+
+function paintBin(r, g, b) {
+  const peak = Math.max(r, g, b);
+  const range = peak - Math.min(r, g, b);
+  if (range < Math.max(30, 0.24 * peak)) return peak >> 6;
+  const hue = peak === r ? (g - b) / range : peak === g ? 2 + (b - r) / range : 4 + (r - g) / range;
+  return 4 + (Math.round(hue * 2) + 12) % 12;
+}
+
+// Compare the dominant paint hue against saved masked views. Neutral floor
+// pixels don't vote. Require dark tires/chassis and a unique paint match.
+export function matchRoverPaint(profiles, data) {
+  const bins = Array(colors).fill(0);
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    if (Math.max(r, g, b) < 80) bins[0]++;
+    else if (Math.max(r, g, b) - Math.min(r, g, b) >= 55) bins[paintBin(r, g, b)]++;
+  }
+  const size = data.length / 4;
+  const [peak, second] = bins.slice(4).sort((a, b) => b - a);
+  if (!peak || bins[0] < size * 0.08 || peak < size * 0.04 ||
+      peak < second * 1.3 || peak < bins.slice(4).reduce((a, b) => a + b, 0) * 0.4) return null;
+  const hue = bins.indexOf(peak, 4);
+  const matches = [];
+  profiles.forEach((profile, index) => {
+    if (!profile) return;
+    const saved = profile.views.some(view =>
+      view[hue] >= 0.06 && view[hue] === Math.max(...view.slice(4, colors)));
+    if (saved || (profile.name === losiName && hue === 6)) matches.push(index);
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
+
 export function describeVehicle({ data, width, height }, mask, box) {
   if (width < 32 || height < 32 || mask.length !== width * height || data.length !== mask.length * 4 ||
     box.x <= 0.01 || box.y <= 0.01 || box.x + box.width >= 0.99 || box.y + box.height >= 0.99) return null;
@@ -15,13 +49,7 @@ export function describeVehicle({ data, width, height }, mask, box) {
     const x = i % width, y = Math.floor(i / width);
     if (x <= 1 || x >= width - 2 || y <= 1 || y >= height - 2) return null;
     const r = data[4 * i], g = data[4 * i + 1], b = data[4 * i + 2];
-    const peak = Math.max(r, g, b);
-    const range = peak - Math.min(r, g, b);
-    if (range < Math.max(30, 0.24 * peak)) bins[peak >> 6]++;
-    else {
-      const hue = peak === r ? (g - b) / range : peak === g ? 2 + (b - r) / range : 4 + (r - g) / range;
-      bins[4 + (Math.round(hue * 2) + 12) % 12]++;
-    }
+    bins[paintBin(r, g, b)]++;
     bins[colors + Math.floor(y * grid / height) * grid + Math.floor(x * grid / width)]++;
     area++;
   }
@@ -39,8 +67,6 @@ function distance(a, b) {
   // mostly neutral chassis. Viewpoint has a stronger effect on silhouette.
   return Math.sqrt(paint / 2) + 0.25 * shape;
 }
-
-export const losiName = "Losi 8IGHT-T 2.0";
 
 export const measurements = {
   track: "Front track (m)", rearTrack: "Rear track (m)", wheelbase: "Wheelbase (m)",

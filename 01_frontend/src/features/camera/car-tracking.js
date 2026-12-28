@@ -201,6 +201,7 @@ export function createCarTracking(onChange, {
   const tracker = {
     reset,
     expire,
+    get profileName() { return activeProfile?.name; },
     setProfile(profile) {
       activeProfile = profile;
       smoother.reset();
