@@ -340,7 +340,7 @@ export function createCarTracking(onChange, {
         const preview = state === "searching" && candidates.length === 1 ? candidates[0] : null;
         const focus = restoring ? selection.nearby(sampledAt)?.box :
           still ? null : locked ? evidence.tracked ?? locked : preview;
-        const boxes = await detector.detect(frame, inFlight.signal, focus);
+        const boxes = await detector.detect(frame, inFlight.signal, focus, still);
         if (generation !== sampledGeneration) return;
         if (!still) association.expire(clock.now());
         const previous = association.observation;

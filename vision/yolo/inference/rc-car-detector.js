@@ -98,8 +98,11 @@ export function createRcCarDetector() {
   const crop = document.createElement("canvas");
   return {
     get backend() { return detector.backend; },
-    async detect(source, signal, focus) {
+    async detect(source, signal, focus, still = false) {
       const boxes = await detector.detect(source, signal);
+      // Close-up uploads can fill the detector input. Retry once with more
+      // padding, using the same content transform to map boxes back.
+      if (still && !boxes.length) return detector.detect(source, signal, 0.5);
       if (!focus || detector.backend !== "Core ML") return boxes;
       return refineCarDetection(source, focus, boxes, crop, (image) => detector.detect(image, signal));
     },
@@ -117,12 +120,12 @@ function createFrameDetector() {
 
   return {
     get backend() { return backend; },
-    async detect(source, signal) {
+    async detect(source, signal, fill = 1) {
       const sourceWidth = source.videoWidth ?? source.width;
       const sourceHeight = source.videoHeight ?? source.height;
       if (!sourceWidth || !sourceHeight || (source.readyState ?? 2) < 2) return [];
 
-      const scale = modelSize / Math.max(sourceWidth, sourceHeight);
+      const scale = fill * modelSize / Math.max(sourceWidth, sourceHeight);
       const width = Math.max(1, Math.round(sourceWidth * scale));
       const height = Math.max(1, Math.round(sourceHeight * scale));
       const left = Math.floor((modelSize - width) / 2);
