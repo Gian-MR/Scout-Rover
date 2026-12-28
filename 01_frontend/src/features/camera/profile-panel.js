@@ -158,19 +158,22 @@ export function bindProfiles(observe, onProfileChange) {
   slot.onchange = showSlot;
   refresh(0);
 
+  let nextAttempt = 0;
+  function identify(frame, box) {
+    if (!locked || !frame || !box || Math.min(box.width * frame.width, box.height * frame.height) < 32) return;
+    nextAttempt = performance.now() + 400;
+    const crop = document.createElement("canvas");
+    crop.width = crop.height = 64;
+    const ctx = crop.getContext("2d");
+    ctx.drawImage(frame.drawable, box.x * frame.width, box.y * frame.height,
+      box.width * frame.width, box.height * frame.height, 0, 0, 64, 64);
+    paintMatch = matchRoverPaint(profiles, ctx.getImageData(0, 0, 64, 64).data);
+    if (paintMatch !== null) render(frame);
+  }
+
   return {
-    identify(frame, box) {
-      if (!locked || !box || box.x < 0.01 || box.y < 0.01 ||
-          box.x + box.width > 0.99 || box.y + box.height > 0.99) return;
-      const crop = document.createElement("canvas");
-      crop.width = crop.height = 64;
-      const ctx = crop.getContext("2d");
-      ctx.drawImage(frame.drawable, box.x * frame.width, box.y * frame.height,
-        box.width * frame.width, box.height * frame.height, 0, 0, 64, 64);
-      paintMatch = matchRoverPaint(profiles, ctx.getImageData(0, 0, 64, 64).data);
-      render(frame);
-    },
     release() {
+      locked = false;
       paintMatch = null;
       // A direct switch can go confirmed → confirmed without losing lock.
       choice.value = "auto";
@@ -179,14 +182,20 @@ export function bindProfiles(observe, onProfileChange) {
     changeSource(source) {
       panel.hidden = source === "demo";
     },
-    track(state, frame) {
+    track(state, frame, box) {
       lastFrame = frame;
       const confirmed = state === "confirmed";
-      if (locked === confirmed) return;
+      if (locked === confirmed) {
+        if (confirmed && !active && choice.value === "auto" && !frame?.still && performance.now() >= nextAttempt) {
+          identify(frame, box);
+        }
+        return;
+      }
       paintMatch = null;
       locked = confirmed;
       choice.value = "auto";
       resetView();
+      if (confirmed) identify(frame, box);
     },
     resetView,
     silhouette(frame, box, image, mask) {

@@ -50,7 +50,6 @@ function selectRoverAt(event, surface, frame) {
   const y = (event.clientY - bounds.top - viewport.top) / viewport.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return false;
   const handled = carTracking.select({ x, y }, trackingClock.now(), frame.still);
-  if (handled) profiles.identify(frame, carTracking.overlay.observation.box);
   if (handled) session.observe(frame, "selection", { state: carTracking.overlay.observation.state }, { x, y });
   return handled;
 }
@@ -128,7 +127,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   let lastMediaTime = null;
 
   function updateCarStatus(state, observation, sampledAt, hasSkeleton) {
-    profiles.track(state, getFrame());
+    profiles.track(state, getFrame(), observation.box);
     if (source === "clip") playback.observe(state, sampledAt, hasSkeleton);
     const searching = source === "images" ? "No car detected in this image" : "Waiting for a car";
     const description = {
