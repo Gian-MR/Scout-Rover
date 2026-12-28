@@ -55,6 +55,11 @@ function selectRoverAt(event, surface, frame) {
 }
 
 export function bindCamera(onSourceChange, draw, onImageChange) {
+  video.addEventListener("resize", () => {
+    if (source === "device" && video.videoWidth && video.videoHeight) {
+      screen.style.setProperty("--media-ratio", video.videoWidth / video.videoHeight);
+    }
+  });
   let yoloEnabled = true;
   session = bindSessionPanel(video);
   timeline = createFrameTimeline(crypto.randomUUID(), source, undefined, (frame) => session.capture(frame, yoloEnabled));
@@ -264,6 +269,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     session.changeSource(s);
     release();
     source = s;
+    screen.style.removeProperty("--media-ratio");
     timeline.reset(s);
     $("videoToolbar").hidden = s !== "clip";
     clipOption.textContent = s === "clip" ? "Video replay" : openLabel;
