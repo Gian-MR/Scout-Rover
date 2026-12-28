@@ -3,7 +3,7 @@ import { containsPoint, createRoverAssociation } from "../../../../vision/rover-
 import { createRoverOverlaySmoother } from "../../../../vision/rover-tracking/rover-overlay.js";
 import { createReplaySelection } from "../../../../vision/rover-tracking/replay-selection.js";
 import { createRoverMotion, motionBetween, projectBox, trackWheelPoints } from "../../../../vision/rover-tracking/rover-motion.js";
-import { createWheelEstimator } from "../../../../vision/rover-tracking/rover-wheels.js";
+import { createWheelEstimator, fitWheelGeometry } from "../../../../vision/rover-tracking/rover-wheels.js";
 import { agreeStillFront, alignHeading, createHeadingTracker, createWingDetector } from "../../../../vision/rover-tracking/rover-heading.js";
 
 const sampleInterval = 250;
@@ -18,6 +18,7 @@ export function createCarTracking(onChange, {
   const association = createRoverAssociation();
   const frame = document.createElement("canvas");
   const context = frame.getContext("2d");
+  let activeProfile = null;
   const estimateWheels = createWheelEstimator();
   const detectWing = createWingDetector();
   const headingTracker = createHeadingTracker();
@@ -118,13 +119,14 @@ export function createCarTracking(onChange, {
   function updateOverlay(observation, position = overlayPosition, sampledAt = null) {
     const shift = motionBetween(overlayPosition, position);
     overlayPosition = position;
-    const points = wheelOverlay?.points ?? null;
+    const points = fitWheelGeometry(wheelOverlay?.points ?? null, frame,
+      observation.state === "confirmed" ? activeProfile : null);
     const heading = headingTracker.update(points, frame, wheelOverlay?.measured ?? null,
       observation.box && !stillFrame ? sampledAt : null);
     overlay = smoother.update(observation, points, shift);
     overlay.heading = alignHeading(heading, points, overlay.wheels, frame);
     show(observation.state, observation, sampledAt);
-    return heading;
+    return { heading, points };
   }
 
   function currentOverlay() {
@@ -199,6 +201,14 @@ export function createCarTracking(onChange, {
   const tracker = {
     reset,
     expire,
+    setProfile(profile) {
+      activeProfile = profile;
+      smoother.reset();
+      maskReference = null;
+      if (overlay && wheelOverlay && displayed === association.observation) {
+        updateOverlay(association.observation);
+      }
+    },
     setSkeleton(enabled) {
       skeletonEnabled = enabled;
       maskReference = null;
@@ -351,18 +361,18 @@ export function createCarTracking(onChange, {
         stillFrame = still ? media : null;
         const box = observation.box ?? (observation.state === "recovering" ? null : bestCandidate(observation.candidates));
         wheelOverlay = skeletonEnabled && box ? estimateSkeleton(box, detected ? sample : null) : null;
-        const heading = updateOverlay(observation, sample?.position ?? null, sampledAt);
+        const { heading, points } = updateOverlay(observation, sample?.position ?? null, sampledAt);
         observe?.(media, "tracking", {
           model: "rc-car-yolo26n-mae148-v5", backend: detector.backend,
           state: observation.state, measured: !!detected, confidence: observation.box?.confidence ?? null,
           headingSource: heading?.source ?? null, candidates: observation.candidates.length,
-        }, { ...observation, wheels: wheelOverlay?.points ?? null, heading });
+        }, { ...observation, wheels: points, heading });
         maskReference = maskFrame && detected ? {
           id: media.id, position: sample?.position, time: sampledAt, box: observation.box,
-          wheels: wheelOverlay?.points, heading,
+          wheels: points, heading,
         } : null;
         if (maskFrame && detected && !maskFrame.projected) {
-          maskFrame.roverOverlay = { observation, wheels: wheelOverlay?.points ?? null, heading };
+          maskFrame.roverOverlay = { observation, wheels: points, heading };
           sampleMask(maskFrame, observation.box, sampledAt);
         }
       } catch {

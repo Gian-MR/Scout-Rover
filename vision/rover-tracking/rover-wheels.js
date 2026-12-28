@@ -281,3 +281,32 @@ function quadrilateralScore(wheels) {
   const centerOffset = Math.hypot(a.x + b.x + c.x + d.x - 2, a.y + b.y + c.y + d.y - 2);
   return area * 1.2 - offset * 0.85 - centerOffset * 0.45;
 }
+
+// Opposite edge averages give the axle and longitudinal vectors in pixels.
+// Only blend a common scale into near-overhead views. A tilted camera can
+// foreshorten either axis, and axle order alone doesn't identify the front.
+export function fitWheelGeometry(points, { width, height }, profile) {
+  if (points?.length !== 4 || !profile?.track || !profile.wheelbase) return points;
+  const track = (profile.track + (profile.rearTrack ?? profile.track)) / 2;
+  const [a, b, c, d] = points;
+  const across = { x: (b.x - a.x + c.x - d.x) / 2, y: (b.y - a.y + c.y - d.y) / 2 };
+  const along = { x: (d.x - a.x + c.x - b.x) / 2, y: (d.y - a.y + c.y - b.y) / 2 };
+  const pixels = v => Math.hypot(v.x * width, v.y * height);
+  const span = pixels(across), base = pixels(along);
+  if (!span || !base) return points;
+  const cosine = (across.x * along.x * width ** 2 + across.y * along.y * height ** 2) / (span * base);
+  const scaleRatio = (base / profile.wheelbase) / (span / track);
+  const disagreement = Math.max(Math.abs(cosine), Math.abs(Math.log(scaleRatio)));
+  if (disagreement >= 0.25) return points;
+
+  // Split the correction symmetrically around the observed center, keeping
+  // individual wheel offsets and fading out as perspective increases.
+  const weight = 0.25 * (1 - disagreement / 0.25);
+  const lateral = weight * (Math.sqrt(scaleRatio) - 1);
+  const longitudinal = weight * (1 / Math.sqrt(scaleRatio) - 1);
+  return points.map((point, i) => {
+    const u = i === 0 || i === 3 ? -lateral : lateral;
+    const v = i < 2 ? -longitudinal : longitudinal;
+    return { ...point, x: point.x + u * across.x + v * along.x, y: point.y + u * across.y + v * along.y };
+  });
+}

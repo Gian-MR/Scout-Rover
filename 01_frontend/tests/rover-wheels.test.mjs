@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { estimateWheelPoints } from "../../vision/rover-tracking/rover-wheels.js";
+import { estimateWheelPoints, fitWheelGeometry } from "../../vision/rover-tracking/rover-wheels.js";
 
 function frameWithWheels(centers) {
   const width = 160;
@@ -104,4 +104,17 @@ test("end-on tire shapes resolve the axles even with no visible chassis contrast
       assert.ok(Math.abs(dx * cos + dy * sin) > 0.6, "each axle must span the tread separation");
     }
   }
+});
+
+test("8IGHT-T geometry nudges overhead landmarks but leaves oblique and incomplete observations alone", () => {
+  const profile = { wheelbase: 0.3937, track: 0.3556, rearTrack: 0.3556 };
+  const frame = { width: 800, height: 400 };
+  const points = [{x: .4, y: .3}, {x: .6, y: .3}, {x: .6, y: .7}, {x: .4, y: .7}];
+  const fitted = fitWheelGeometry(points, frame, profile);
+  const ratio = (fitted[3].y - fitted[0].y) / (2 * (fitted[1].x - fitted[0].x));
+  assert.ok(ratio > 1 && ratio < 15.5 / 14);
+  assert.equal(fitWheelGeometry(points, frame, null), points);
+  assert.equal(fitWheelGeometry(points, frame, {track: .35}), points);
+  assert.equal(fitWheelGeometry(points, {width: 800, height: 150}, profile), points);
+  assert.equal(fitWheelGeometry(null, frame, profile), null);
 });

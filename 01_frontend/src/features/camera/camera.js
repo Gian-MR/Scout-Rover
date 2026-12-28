@@ -63,7 +63,11 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   let yoloEnabled = true;
   session = bindSessionPanel(video);
   timeline = createFrameTimeline(crypto.randomUUID(), source, undefined, (frame) => session.capture(frame, yoloEnabled));
-  const profiles = bindProfiles(session.observe);
+  const profiles = bindProfiles(session.observe, (profile) => {
+    carTracking.setProfile(profile);
+    depth.refreshImageOverlay();
+    draw();
+  });
   const playback = bindVideoPlayback(video);
   const maskStatus = $("maskStatus");
   roverMask = createRoverMask(maskStatus, () => source, () => {

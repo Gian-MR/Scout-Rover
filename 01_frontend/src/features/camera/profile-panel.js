@@ -5,7 +5,8 @@ import {
 
 const storageKey = "scout-rover.profiles.v1";
 
-export function bindProfiles(observe) {
+export function bindProfiles(observe, onProfileChange) {
+  let active = null;
   const panel = $("profilePanel"), summary = $("profileSummary"), message = $("profileMessage");
   const choice = $("profileChoice"), slot = $("profileSlot"), editor = $("profileEditor");
   const add = $("addReference"), remove = $("deleteProfile");
@@ -39,6 +40,10 @@ export function bindProfiles(observe) {
     const auto = choice.value === "auto";
     const index = auto ? automatic : choice.value === "generic" ? null : Number(choice.value);
     const profile = locked ? profiles[index] ?? null : null;
+    if (active !== profile) {
+      active = profile;
+      onProfileChange?.(profile);
+    }
     const source = !profile ? "generic" : auto ? "automatic" : "manual";
     const label = profile ? profile.name + " · " + source : "Generic";
     if (summary.textContent !== label) summary.textContent = label;
