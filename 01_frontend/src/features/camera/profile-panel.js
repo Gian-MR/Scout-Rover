@@ -1,6 +1,6 @@
 import { $ } from "../../shared/dom.js";
 import {
-  addReference, createProfileMatcher, describeVehicle, measurements, vehicleProfile,
+  addReference, createProfileMatcher, describeVehicle, losiName, measurements, vehicleProfile,
 } from "../../../../vision/rover-tracking/vehicle-profile.js";
 
 const storageKey = "scout-rover.profiles.v1";
@@ -9,7 +9,13 @@ export function bindProfiles(observe) {
   const panel = $("profilePanel"), summary = $("profileSummary"), message = $("profileMessage");
   const choice = $("profileChoice"), slot = $("profileSlot"), editor = $("profileEditor");
   const add = $("addReference"), remove = $("deleteProfile");
-  const profiles = [null, null, null];
+  const eightT = vehicleProfile({
+    name: losiName,
+    track: 0.3556, rearTrack: 0.3556, wheelbase: 0.3937,
+    length: 0.54864, width: 0.41402, height: 0.2032,
+    wheelRadius: 0.0635, tireWidth: 0.0635, groundClearance: 0.05842,
+  });
+  const profiles = [eightT, null, null];
   const matcher = createProfileMatcher();
   let view = null, automatic = null, locked = false, lastFrame = null;
   for (const [key, title] of Object.entries(measurements)) {
@@ -22,7 +28,7 @@ export function bindProfiles(observe) {
   try {
     const stored = JSON.parse(localStorage.getItem(storageKey));
     if (Array.isArray(stored)) {
-      profiles.forEach((_, i) => { if (stored[i]) profiles[i] = vehicleProfile(stored[i]); });
+      profiles.forEach((_, i) => { profiles[i] = stored[i] ? vehicleProfile(stored[i]) : null; });
     }
   } catch {
     // A bad local entry cannot supply dimensions.
@@ -32,7 +38,7 @@ export function bindProfiles(observe) {
   function render(frame = null) {
     const auto = choice.value === "auto";
     const index = auto ? automatic : choice.value === "generic" ? null : Number(choice.value);
-    const profile = locked ? profiles[index] : null;
+    const profile = locked ? profiles[index] ?? null : null;
     const source = !profile ? "generic" : auto ? "automatic" : "manual";
     const label = profile ? profile.name + " · " + source : "Generic";
     if (summary.textContent !== label) summary.textContent = label;
@@ -49,11 +55,23 @@ export function bindProfiles(observe) {
     render();
   }
 
-  function showSlot() {
-    const profile = profiles[slot.selectedIndex];
+  let presetLoaded = false;
+  function fillEditor(profile) {
+    presetLoaded = false;
     for (const field of editor.elements) {
       if (field.name) field.value = profile?.[field.name] ?? "";
     }
+  }
+
+  $("loadEightT").onclick = () => {
+    fillEditor(eightT);
+    presetLoaded = true;
+    message.textContent = "Save to apply the preset to this slot and clear its reference views.";
+  };
+
+  function showSlot() {
+    const profile = profiles[slot.selectedIndex];
+    fillEditor(profile);
     message.textContent = profile
       ? `${profile.views.length} of 8 views saved. Use full views from different angles.`
       : "Save a profile before adding views. Only measurements and visual features stay in this browser.";
@@ -86,7 +104,7 @@ export function bindProfiles(observe) {
   editor.onsubmit = (event) => {
     event.preventDefault();
     try {
-      save(vehicleProfile({ ...Object.fromEntries(new FormData(editor)), views: profiles[slot.selectedIndex]?.views }));
+      save(vehicleProfile({ ...Object.fromEntries(new FormData(editor)), views: presetLoaded ? [] : profiles[slot.selectedIndex]?.views }));
     } catch (error) { message.textContent = error.message; }
   };
   add.onclick = () => {

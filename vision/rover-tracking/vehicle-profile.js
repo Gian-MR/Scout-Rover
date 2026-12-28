@@ -40,8 +40,12 @@ function distance(a, b) {
   return Math.sqrt(paint / 2) + 0.25 * shape;
 }
 
+export const losiName = "Losi 8IGHT-T 2.0";
+
 export const measurements = {
-  length: "Body length (m)", width: "Body width (m)", wheelbase: "Wheelbase (m)", track: "Axle track (m)",
+  track: "Front track (m)", rearTrack: "Rear track (m)", wheelbase: "Wheelbase (m)",
+  length: "Total length (m)", width: "Total width (m)", height: "Total height (m)",
+  tireWidth: "Tire width (m)", groundClearance: "Ground clearance (m)",
   wheelRadius: "Wheel radius (m)", uncertainty: "Tolerance (m)", clearance: "Clearance (m)",
   steering: "Steering limit (°)", acceleration: "Acceleration (m/s²)", braking: "Braking (m/s²)",
 };
@@ -62,7 +66,7 @@ export function vehicleProfile({ name, views = [], ...values }) {
     }
     profile[key] = n;
   }
-  if (profile.wheelbase > profile.length || profile.track > profile.width) {
+  if (profile.wheelbase > profile.length || profile.track > profile.width || profile.rearTrack > profile.width) {
     throw new Error("Check the axle measurements against the body dimensions.");
   }
   return profile;

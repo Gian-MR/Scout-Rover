@@ -31,6 +31,13 @@ try {
   await ui("source").selectOption("images");
   await ui("enableMask").click();
   await ui("profilePanel").locator(":scope > summary").click();
+  await expect(ui("profileName")).toHaveValue("Losi 8IGHT-T 2.0");
+  const inches = { track: 14, rearTrack: 14, wheelbase: 15.5, length: 21.6, width: 16.3,
+    height: 8, wheelRadius: 5 / 2, tireWidth: 2.5, groundClearance: 2.3 };
+  for (const [key, value] of Object.entries(inches)) {
+    const meters = await ui("profileEditor").locator('[name="' + key + '"]').inputValue();
+    assert.ok(Math.abs(Number(meters) - value * 0.0254) < 1e-9, key);
+  }
   await ui("profileName").fill("Car A");
   await ui("profileEditor").locator("summary").click();
   await ui("profileEditor").locator('[name="wheelbase"]').fill("0.36");
@@ -70,6 +77,9 @@ try {
   await expect(ui("profileSummary")).toContainText("Generic");
   await ui("deleteProfile").click();
   await expect(ui("profileName")).toHaveValue("");
+  await ui("loadEightT").click();
+  await ui("saveProfile").click();
+  await expect(ui("profileName")).toHaveValue("Losi 8IGHT-T 2.0");
   assert.deepEqual(errors, []);
   console.log("Local profiles, masked references, override, unlock, persistence and deletion passed.");
 } finally {
