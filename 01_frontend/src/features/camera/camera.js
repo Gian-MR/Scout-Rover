@@ -56,7 +56,7 @@ function selectRoverAt(event, surface, frame) {
 
 export function bindCamera(onSourceChange, draw, onImageChange) {
   video.addEventListener("resize", () => {
-    if (source === "device" && video.videoWidth && video.videoHeight) {
+    if ((source === "device" || source === "clip") && video.videoWidth && video.videoHeight) {
       screen.style.setProperty("--media-ratio", video.videoWidth / video.videoHeight);
     }
   });
@@ -104,6 +104,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   };
 
   imageSource = bindImageSource((frame, file, replacing) => {
+    screen.style.setProperty("--media-ratio", frame.width / frame.height);
     resetTracking();
     updateTag(timeline.identify(frame), performance.now());
     depth.changeImage();

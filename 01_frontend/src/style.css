@@ -641,16 +641,20 @@ section {
   min-width: 0;
 }
 /* Let media fill the space beside mission controls while preserving the full frame. */
-.viewer:not(.is-expanded):has(> .screen.live[data-source="device"]:not([hidden])) {
+.viewer:not(.is-expanded):has(> .screen.live:not([hidden])) {
   display: flex;
   flex-direction: column;
 }
-.viewer:not(.is-expanded) > .screen.live[data-source="device"] {
+.viewer:not(.is-expanded) > .screen.live {
   flex: 1 0 auto;
   width: 100%;
   aspect-ratio: var(--media-ratio, 4 / 3);
   max-height: max(320px, calc(100dvh - 8rem));
   background: #050606;
+}
+.viewer:not(.is-expanded) > .screen.live:is([data-source="clip"], [data-source="images"]) {
+  /* Leave room for the upload and playback controls. */
+  max-height: max(320px, calc(100dvh - 12rem));
 }
 :root:has(.viewer.is-expanded) {
   overflow: hidden;
