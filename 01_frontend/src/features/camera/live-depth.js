@@ -110,7 +110,12 @@ export function bindLiveDepth(getFrame, captureRoverOverlay, selectRover, observ
       });
       if (active !== current) return;
       if (response.status === 429) {
-        current.lastFrame = null;
+        if (frame.still) setTimeout(() => {
+          if (current.lastFrame !== frame) return;
+          current.lastFrame = null;
+          nextFrame(current);
+        }, 250);
+        else current.lastFrame = null;
         completeFrame(current, frame);
         return;
       }

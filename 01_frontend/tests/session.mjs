@@ -92,6 +92,27 @@ try {
   await ui("clearSession").click();
   await expect(ui("sessionPanel")).toBeHidden();
   await expect(ui("sessionPreview")).toBeHidden();
+
+  // Unplugging ends the track. A track from an earlier source must not matter.
+  const openCamera = async () => {
+    await ui("source").selectOption("device");
+    await page.waitForFunction(() => document.querySelector("#video").readyState >= 2);
+    return page.evaluateHandle(() => document.querySelector("#video").srcObject.getVideoTracks()[0]);
+  };
+  const end = (track) => track.evaluate((track) => { track.dispatchEvent(new Event("ended")); });
+  const stale = await openCamera();
+  await ui("source").selectOption("demo");
+  const track = await openCamera();
+  await end(stale);
+  await expect(ui("source")).toHaveValue("device");
+  await end(track);
+  await expect(ui("source")).toHaveValue("demo");
+  await expect(ui("feed")).toHaveText("2D SIMULATION");
+  await expect(ui("hint")).toContainText("Camera disconnected");
+  await expect(ui("activity")).toContainText("Camera disconnected · simulated feed restored");
+  assert.equal(await track.evaluate((track) => track.readyState), "ended");
+  await openCamera();
+  await expect(ui("source")).toHaveValue("device");
   assert.deepEqual(errors, []);
   console.log("Local metadata, silent video, review, invalid import and deletion passed.");
 } finally {

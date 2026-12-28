@@ -217,6 +217,51 @@ try {
   await expect(page.locator("#videoToolbar")).toBeHidden();
   await expect(list.locator("option")).toHaveCount(0);
   await expect(page.locator("#imageToolbar")).toBeVisible();
+
+  await source.selectOption("demo");
+  const viewer = page.locator(".viewer");
+  const expanded = /is-expanded/;
+  await page.evaluate(() => { Element.prototype.nativeFullscreen = Element.prototype.requestFullscreen;
+    Element.prototype.requestFullscreen = () => Promise.reject(new Error("unavailable")); });
+  await page.locator("#expand").click();
+  await expect(viewer).toHaveClass(expanded);
+  await page.locator("#block").click();
+  await page.locator("#screen").press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(viewer).toHaveClass(expanded);
+  await page.keyboard.press("Escape");
+  await expect(viewer).not.toHaveClass(expanded);
+
+  await page.evaluate(() => { Element.prototype.requestFullscreen = Element.prototype.nativeFullscreen; });
+  await page.keyboard.press("f");
+  await expect(viewer).toHaveClass(expanded);
+  await page.keyboard.press("f");
+  await expect(viewer).not.toHaveClass(expanded);
+  const openPage = async (hash, id) => {
+    await page.evaluate((hash) => { location.hash = hash; }, hash);
+    await expect(page.locator(id)).toBeVisible();
+  };
+  await page.keyboard.press("f");
+  await expect(viewer).toHaveClass(expanded);
+  await openPage("#controller", "#controller");
+  await page.keyboard.press("f");
+  await expect(viewer).not.toHaveClass(expanded);
+  await page.keyboard.press("f");
+  await page.waitForTimeout(300);
+  await expect(viewer).not.toHaveClass(expanded);
+  await openPage("#overview", "#workspace");
+  // The hash changes before the hashchange event hides the viewer.
+  await page.evaluate(() => {
+    location.hash = "#controller";
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "f" }));
+  });
+  await page.waitForTimeout(300);
+  await expect(viewer).not.toHaveClass(expanded);
+  await openPage("#overview", "#workspace");
+  await page.keyboard.press("f");
+  await expect(viewer).toHaveClass(expanded);
+  await page.keyboard.press("f");
+  await expect(viewer).not.toHaveClass(expanded);
   assert.deepEqual(errors, []);
   console.log("Video selection, playback, switching, error recovery and mobile layout passed.");
 } finally {

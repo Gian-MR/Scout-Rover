@@ -137,13 +137,14 @@ try {
   await page.locator("#carDetectionStatus").filter({ hasText: /Core ML|browser CPU/i }).waitFor();
   assert.equal(await page.locator("#trackLabel").textContent(), "No rover lock");
 
-  let depthRequests = 0;
+  let depthRequests = 0, depthBusy = false;
   const firstDepth = page.waitForRequest("**/api/vision/depth");
   const releaseDepth = Promise.withResolvers();
   const depthHeaders = { "X-Depth-Width": "2", "X-Depth-Height": "2" };
   const depthBody = Buffer.from(new Float32Array([0, 1, 0.25, 0.5]).buffer);
   await page.route("**/api/vision/depth", async (route) => {
     if (++depthRequests === 1) await releaseDepth.promise;
+    if (depthBusy) return route.fulfill({ status: 429 });
     await route.fulfill({ headers: depthHeaders, body: depthBody });
   });
 
@@ -171,6 +172,23 @@ try {
   await page.getByRole("button", { name: "Exit fullscreen" }).click();
   await depth.click();
   await page.setViewportSize({ width: 960, height: 850 });
+  depthBusy = true;
+  const beforeBusy = depthRequests;
+  await depth.click();
+  await expect.poll(() => depthRequests, { message: "A busy Core ML retries the current photo", timeout: 3000 })
+    .toBeGreaterThan(beforeBusy + 1);
+  await page.waitForTimeout(600);
+  assert.ok(depthRequests <= beforeBusy + 8, "Depth waits between retries");
+  await page.waitForResponse("**/api/vision/depth");
+  await depth.click();
+  const stopped = depthRequests;
+  await page.waitForTimeout(400);
+  assert.equal(depthRequests, stopped, "Stopping depth cancels the retry");
+  await depth.click();
+  await expect.poll(() => depthRequests).toBeGreaterThan(stopped);
+  depthBusy = false;
+  await comparison.waitFor({ timeout: 3000 });
+  await depth.click();
   await page.locator("#imageFolder").setInputFiles(folder);
   await waitForPhoto("photo10.png · 1 of 2");
   await next.click();
@@ -283,6 +301,39 @@ try {
   assert.equal(await page.locator("#stillImage").isHidden(), true);
   assert.equal(await page.locator("#carDetectionStatus").isHidden(), true);
   assert.equal(await page.locator("#maskStatus").isHidden(), true);
+
+  const goalTool = page.locator("#goal"), blockTool = page.locator("#block"), removeTool = page.locator("#removeBarrier");
+  const drawObstacle = async () => {
+    await blockTool.click();
+    await screen.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = await screen.boundingBox();
+    await page.mouse.move(x + width * 0.48, y + height * 0.3);
+    await page.mouse.down();
+    await page.mouse.move(x + width * 0.52, y + height * 0.35);
+    await page.mouse.up();
+  };
+  const demoGoal = "Course view. Click to place a goal. Use arrow keys and Enter to place with keyboard.";
+  await expect(screen).toHaveAttribute("aria-label", demoGoal);
+  await drawObstacle();
+  await expect(screen).toHaveAttribute("aria-label", "Course view. Drag to draw an obstacle. With the keyboard, use arrows to move and Enter to set each corner.");
+  await removeTool.click();
+  await expect(screen).toHaveAttribute("aria-label", "Course view. Click an obstacle to remove it. Use arrow keys and Enter to remove with keyboard.");
+  await page.locator("#waypoint").click();
+  await expect(screen).toHaveAttribute("aria-label", "Course view. Click or use arrows and Enter to append a waypoint.");
+  await source.selectOption("images");
+  const cameraGoal = /^Camera view\. Click a detected car to lock.*place a goal/;
+  await expect(screen).toHaveAttribute("aria-label", cameraGoal);
+  await files.setInputFiles(first);
+  await waitForPhoto("photo2.png · 1 of 1");
+  await expect(screen).toHaveAttribute("aria-label", cameraGoal);
+  await drawObstacle();
+  await expect(screen).toHaveAttribute("aria-label", /^Camera view\. Drag to draw an obstacle(?!.*car)/);
+  await removeTool.click();
+  await expect(screen).toHaveAttribute("aria-label", /^Camera view\. Click a detected car to lock.*obstacle to remove/);
+  await goalTool.click();
+  await expect(screen).toHaveAttribute("aria-label", cameraGoal);
+  await source.selectOption("demo");
+  await expect(screen).toHaveAttribute("aria-label", demoGoal);
   assert.deepEqual(errors, []);
   console.log("Image import, navigation, annotations, AprilTag, YOLO, Core ML masks, independent controls, depth, fullscreen and cleanup validated");
 } finally {

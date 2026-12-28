@@ -295,9 +295,6 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     $("source").value = s;
     screen.classList.toggle("live", s !== "demo");
     screen.dataset.source = s;
-    screen.setAttribute("aria-label", s === "demo"
-      ? "Course view. Click to place a goal. Use arrow keys and Enter to place with keyboard."
-      : "Camera view. Click or tap a detected car to lock the rover. Use arrow keys and Enter to place an annotation.");
     $("feed").textContent = {
       demo: "2D SIMULATION",
       device: "DEVICE CAMERA",
@@ -308,6 +305,11 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     $("frameLabel").textContent =
       s === "demo" ? "20 × 12 M / OVERHEAD" : s === "images" ? "IMAGE / MANUAL OVERLAY" : "CAMERA / MANUAL OVERLAY";
     onSourceChange();
+  }
+  function restoreSimulation(hint, reason) {
+    showSource("demo");
+    $("hint").textContent = hint;
+    log(reason + " · simulated feed restored");
   }
   async function changeSource(s, f) {
     const version = ++sourceVersion;
@@ -324,6 +326,13 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
           return;
         }
         stream = media;
+        stream.getVideoTracks()[0].addEventListener("ended", () => {
+          if (version !== sourceVersion) return;
+          // A pending play() must not report this again.
+          sourceVersion++;
+          restoreSimulation("Camera disconnected. Reconnect it or check permission, then select it again.",
+            "Camera disconnected");
+        });
         video.srcObject = stream;
       }
       if (s === "clip") {
@@ -343,10 +352,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
         videoStatus.hidden = false;
         return;
       }
-      showSource("demo");
-      $("hint").textContent =
-        "Camera unavailable. Check permission or choose a video file.";
-      log("Camera unavailable · simulated feed restored");
+      restoreSimulation("Camera unavailable. Check permission or choose a video file.", "Camera unavailable");
     }
   }
   $("source").onchange = (e) => {
@@ -423,7 +429,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
 
   document.addEventListener("fullscreenchange", syncFullscreen);
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && expandedInPage) {
+    if (event.key === "Escape" && expandedInPage && !event.defaultPrevented) {
       expandedInPage = false;
       syncFullscreen();
       return;
@@ -431,7 +437,8 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     if (
       event.key.toLowerCase() !== "f" || event.defaultPrevented || event.repeat ||
       event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
-      event.target?.isContentEditable || event.target?.closest?.("input, textarea, select")
+      event.target?.isContentEditable || event.target?.closest?.("input, textarea, select") ||
+      (fullscreenTelemetry.hidden && location.hash === "#controller")
     ) return;
     event.preventDefault();
     void toggleFullscreen();

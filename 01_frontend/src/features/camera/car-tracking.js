@@ -28,6 +28,7 @@ export function createCarTracking(onChange, {
   const pixels = thumbnail.getContext("2d", { willReadFrequently: true });
   let overlayPosition = null;
   let overlay = null;
+  let overlayAt = null;
   let wheelOverlay = null;
   let skeletonEnabled = true;
   let stillFrame = null;
@@ -67,7 +68,7 @@ export function createCarTracking(onChange, {
     headingTracker.reset();
     motion.reset();
     overlayPosition = null;
-    stillFrame = wheelOverlay = overlay = null;
+    stillFrame = wheelOverlay = overlay = overlayAt = null;
     smoother?.reset();
     show("waiting");
   }
@@ -78,7 +79,7 @@ export function createCarTracking(onChange, {
     if (!observation.box && !observation.candidates.length) wheelOverlay = null;
     if (observation !== displayed) {
       headingTracker.reset();
-      overlay = null;
+      overlay = overlayAt = null;
       smoother?.reset();
       show(observation.state, observation, now);
     }
@@ -119,6 +120,7 @@ export function createCarTracking(onChange, {
   function updateOverlay(observation, position = overlayPosition, sampledAt = null) {
     const shift = motionBetween(overlayPosition, position);
     overlayPosition = position;
+    overlayAt = sampledAt;
     const points = fitWheelGeometry(wheelOverlay?.points ?? null, frame,
       observation.state === "confirmed" ? activeProfile : null);
     const heading = headingTracker.update(points, frame, wheelOverlay?.measured ?? null,
@@ -207,7 +209,8 @@ export function createCarTracking(onChange, {
       smoother.reset();
       maskReference = null;
       if (overlay && wheelOverlay && displayed === association.observation) {
-        updateOverlay(association.observation);
+        // Replay the last sample. It's the same evidence, not a new observation.
+        updateOverlay(association.observation, overlayPosition, overlayAt);
       }
     },
     setSkeleton(enabled) {
@@ -383,7 +386,7 @@ export function createCarTracking(onChange, {
           headingTracker.reset();
           motion.reset();
           wheelOverlay = null;
-          overlay = null;
+          overlay = overlayAt = null;
           smoother?.reset();
           show("unavailable");
         }

@@ -229,12 +229,16 @@ function selectTool(t) {
   keyboardAnchor = hoverPoint = null;
   tool = t;
   screen.classList.toggle("drawing-obstacle", t === "block");
-  screen.setAttribute("aria-label", {
+  screen.setAttribute("aria-label", (source === "demo" ? {
     waypoint: "Course view. Click or use arrows and Enter to append a waypoint.",
     goal: "Course view. Click to place a goal. Use arrow keys and Enter to place with keyboard.",
     block: "Course view. Drag to draw an obstacle. With the keyboard, use arrows to move and Enter to set each corner.",
     remove: "Course view. Click an obstacle to remove it. Use arrow keys and Enter to remove with keyboard.",
-  }[t]);
+  } : {
+    goal: "Camera view. Click a detected car to lock or release it, or elsewhere to place a goal. Use arrow keys and Enter to place with keyboard.",
+    block: "Camera view. Drag to draw an obstacle. With the keyboard, use arrows to move and Enter to set each corner.",
+    remove: "Camera view. Click a detected car to lock or release it, or an obstacle to remove it. Use arrow keys and Enter to remove with keyboard.",
+  })[t]);
   $("goal").setAttribute("aria-pressed", t === "goal");
   $("waypoint").setAttribute("aria-pressed", t === "waypoint");
   $("block").setAttribute("aria-pressed", t === "block");

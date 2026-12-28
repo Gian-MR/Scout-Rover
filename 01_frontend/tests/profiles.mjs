@@ -105,6 +105,46 @@ try {
   await ui("loadEightT").click();
   await ui("saveProfile").click();
   await expect(ui("profileName")).toHaveValue("Losi 8IGHT-T 2.0");
+  const slots = ui("profileSlot").locator("option");
+  const store = async (value) => {
+    await page.evaluate((value) => localStorage.setItem("scout-rover.profiles.v1", value), value);
+    await page.reload();
+  };
+  await store(JSON.stringify([{ name: "Car A" }, { name: "" }, { name: "Car C" }]));
+  await expect(slots).toHaveText(["1 · Car A", "2 · Empty", "3 · Car C"]);
+  await store("{bad");
+  await expect(slots).toHaveText(["1 · Empty", "2 · Empty", "3 · Empty"]);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(slots).toHaveText(["1 · Losi 8IGHT-T 2.0", "2 · Empty", "3 · Empty"]);
+  await ui("source").selectOption("images");
+  await ui("profilePanel").locator(":scope > summary").click();
+  // Saving, adding a view and deleting another slot keep a manual override.
+  detection.fill(0).set([128, 128, 512, 512, 0.9, 0]);
+  side = false;
+  await ui("enableMask").click();
+  await ui("imageFiles").setInputFiles({ name: "override.png", mimeType: "image/png", buffer });
+  await expect(ui("carDetectionStatus")).toContainText("Car detected");
+  await ui("screen").click();
+  await expect(ui("addReference")).toBeEnabled();
+  await ui("profileChoice").selectOption("0");
+  await ui("saveProfile").click();
+  await expect(ui("profileSummary")).toHaveText("Losi 8IGHT-T 2.0 · manual");
+  await ui("addReference").click();
+  await expect(ui("profileMessage")).toContainText("1 of 8");
+  await expect(ui("profileSummary")).toHaveText("Losi 8IGHT-T 2.0 · manual");
+  await ui("profileChoice").selectOption("generic");
+  await ui("profileSlot").selectOption("1");
+  await ui("profileName").fill("Car B");
+  await ui("saveProfile").click();
+  await expect(ui("profileChoice")).toHaveValue("generic");
+  await ui("profileChoice").selectOption("0");
+  await ui("deleteProfile").click();
+  await expect(ui("profileChoice")).toHaveValue("0");
+  await ui("profileSlot").selectOption("0");
+  await ui("deleteProfile").click();
+  await expect(ui("profileChoice")).toHaveValue("auto");
+  await expect(ui("profileSummary")).toHaveText("Generic");
   assert.deepEqual(errors, []);
   console.log("Local profiles, masked references, override, unlock, persistence and deletion passed.");
 } finally {

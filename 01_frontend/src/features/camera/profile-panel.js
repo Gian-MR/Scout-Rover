@@ -29,10 +29,12 @@ export function bindProfiles(observe, onProfileChange) {
   try {
     const stored = JSON.parse(localStorage.getItem(storageKey));
     if (Array.isArray(stored)) {
-      profiles.forEach((_, i) => { profiles[i] = stored[i] ? vehicleProfile(stored[i]) : null; });
+      profiles.forEach((_, i) => {
+        // A bad local entry cannot supply dimensions or take the other slots with it.
+        try { profiles[i] = stored[i] ? vehicleProfile(stored[i]) : null; } catch { profiles[i] = null; }
+      });
     }
   } catch {
-    // A bad local entry cannot supply dimensions.
     profiles.fill(null);
   }
 
@@ -84,6 +86,7 @@ export function bindProfiles(observe, onProfileChange) {
   }
 
   function refresh(index) {
+    const selected = choice.value;
     paintMatch = null;
     slot.replaceChildren();
     choice.replaceChildren(new Option("Automatic", "auto"), new Option("Generic", "generic"));
@@ -91,6 +94,8 @@ export function bindProfiles(observe, onProfileChange) {
       slot.add(new Option((i + 1) + " · " + (profile?.name ?? "Empty"), i));
       if (profile) choice.add(new Option(profile.name, i));
     });
+    choice.value = selected;
+    if (!choice.value) choice.value = "auto";
     slot.selectedIndex = index;
     automatic = matcher.reset();
     showSlot();
