@@ -200,3 +200,38 @@ test("changing the profile keeps a photo's single-frame heading", async (t) => {
   tracker.setProfile(profile);
   assert.deepEqual(tracker.overlay.heading, heading);
 });
+
+test("a click where two padded boxes overlap locks the car it is closest to", async (t) => {
+  const { tracker, pending } = await setup(t);
+  const neighbor = { ...first, x: 0.6 };
+  pending.resolve([first, neighbor]);
+  await tracker.sample(frame(2), performance.now());
+  assert.equal(tracker.select({ x: 0.78, y: 0.66 }, performance.now(), false), true);
+  assert.equal(tracker.overlay.observation.box.x, neighbor.x);
+});
+
+test("a click on a car whose displayed box is behind selects it when the current frame is measured", async (t) => {
+  const { tracker, pending } = await setup(t);
+  const inference = tracker.sample(frame(2), performance.now());
+  assert.equal(tracker.select({ x: 0.74, y: 0.6 }, performance.now(), false), false);
+  pending.resolve([next]);
+  await inference;
+  assert.equal(tracker.overlay.observation.state, "confirmed");
+  assert.equal(tracker.overlay.observation.box.x, next.x);
+});
+
+test("a click on the background neither locks a car later nor releases the locked one", async (t) => {
+  const { tracker, pending } = await setup(t);
+  let inference = tracker.sample(frame(2), performance.now());
+  tracker.select({ x: 0.1, y: 0.1 }, performance.now(), false);
+  pending.resolve([next]);
+  await inference;
+  await tracker.sample(frame(3), performance.now());
+  await tracker.sample(frame(4), performance.now());
+  assert.equal(tracker.overlay.observation.state, "searching");
+  click(tracker);
+  inference = tracker.sample(frame(5), performance.now());
+  tracker.select({ x: 0.71, y: 0.6 }, performance.now(), false);
+  await inference;
+  assert.equal(tracker.overlay.observation.state, "confirmed");
+});

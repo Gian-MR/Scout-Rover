@@ -127,7 +127,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   let lastMediaTime = null;
 
   function updateCarStatus(state, observation, sampledAt, hasSkeleton) {
-    profiles.track(state, getFrame(), observation.box);
+    profiles.track(state, getFrame(), observation.box, carTracking?.paint);
     if (source === "clip") playback.observe(state, sampledAt, hasSkeleton);
     const searching = source === "images" ? "No car detected in this image" : "Waiting for a car";
     const description = {
@@ -137,7 +137,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
         observation.candidates.length ? "Car detected · click your rover to lock" : searching,
       confirmed: "Rover locked · click again to release",
       recovering: "Looking for the selected rover",
-      lost: "Rover lost · click your rover to re-lock",
+      lost: "Rover lost · still looking · click a car to override",
       unavailable: "Rover detector unavailable",
     }[state];
     if (!yoloEnabled) return;
@@ -157,7 +157,9 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     onSelectionChange: profiles.release,
     clock: trackingClock,
     isReplay: () => source === "clip",
+    isPaused: () => source === "clip" && video.paused,
     mask: roverMask,
+    paint: profiles.paint,
     redraw: draw,
     async loadDetector() {
       const { createRcCarDetector } = await import("../../../../vision/yolo/inference/rc-car-detector.js");

@@ -1,9 +1,21 @@
 import { $ } from "../../shared/dom.js";
 import {
-  addReference, createProfileMatcher, describeVehicle, hpiName, losiName, matchRoverPaint, measurements, vehicleProfile, vorzaName,
+  addReference, createProfileMatcher, describeVehicle, hasUniquePaint, hpiName, losiName, matchRoverPaint, measurements, vehicleProfile, vorzaName,
 } from "../../../../vision/rover-tracking/vehicle-profile.js";
 
 const storageKey = "scout-rover.profiles.v1";
+
+// The paint matcher expects a square crop.
+export function samplePaint(image, box, size = 64) {
+  const crop = new Uint8ClampedArray(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    const x = Math.floor((box.x + box.width * (i % size + 0.5) / size) * image.width);
+    const y = Math.floor((box.y + box.height * (Math.floor(i / size) + 0.5) / size) * image.height);
+    const from = 4 * (Math.min(image.height - 1, y) * image.width + Math.min(image.width - 1, x));
+    for (let c = 0; c < 4; c++) crop[4 * i + c] = image.data[from + c];
+  }
+  return crop;
+}
 
 export function bindProfiles(observe, onProfileChange) {
   let active = null, paintMatch = null;
@@ -172,6 +184,13 @@ export function bindProfiles(observe, onProfileChange) {
   }
 
   return {
+    // Paint evidence for following a car, independent of the profile on display.
+    paint: {
+      match(image, box) {
+        return matchRoverPaint(profiles, samplePaint(image, box));
+      },
+      isUnique: (index) => hasUniquePaint(profiles, index),
+    },
     release() {
       locked = false;
       paintMatch = null;
@@ -182,10 +201,18 @@ export function bindProfiles(observe, onProfileChange) {
     changeSource(source) {
       panel.hidden = source === "demo";
     },
-    track(state, frame, box) {
+    // paint is the profile matched by most views of this car while it was followed.
+    track(state, frame, box, paint = null) {
       lastFrame = frame;
       const confirmed = state === "confirmed";
       if (locked === confirmed) {
+        if (confirmed && paint !== null) {
+          if (paint !== paintMatch && automatic === null) {
+            paintMatch = paint;
+            render(frame);
+          }
+          return;
+        }
         if (confirmed && !active && choice.value === "auto" && !frame?.still && performance.now() >= nextAttempt) {
           identify(frame, box);
         }
@@ -195,7 +222,10 @@ export function bindProfiles(observe, onProfileChange) {
       locked = confirmed;
       choice.value = "auto";
       resetView();
-      if (confirmed) identify(frame, box);
+      if (confirmed && paint !== null) {
+        paintMatch = paint;
+        render(frame);
+      } else if (confirmed) identify(frame, box);
     },
     resetView,
     silhouette(frame, box, image, mask) {
