@@ -58,6 +58,13 @@ node 01_frontend/tests/rover-skeleton.mjs "$assets"
 node 01_frontend/tests/rover-heading.mjs "$assets"
 ```
 
+Two more checks use `IMG_2043.MOV`, which shows three cars. Each car is selected in turn. The first check replays the video in 69 runs, including runs where the car is covered, the picture goes black, the camera pans away or the car never comes back. Two of them, `gone-3` and `twin-pan`, still end with the Vorza lock on the Firestorm for a while, so the full check reports a failure. The second clicks each car in the running station and plays the video with one loop and four seeks. Set `MASK=1` on the second to include the rover mask.
+
+```sh
+node 01_frontend/tests/multi-rover.mjs "$assets"
+node 01_frontend/tests/multi-rover-playback.mjs "$assets"
+```
+
 The playback test selects the rover once per clip and checks the visible overlay through exits and returns. On IMG_1869 it also checks the lock and the visible skeleton in front and rear views. The segmentation test compares both models against the same hand-marked frames using fixed detector boxes and wheel prompts. The skeleton test estimates the wheels again on 30 selected crops. It counts missing skeletons and body lines more than 20° from the manually reviewed axis as misses.
 
 The heading test also expects the 22 original photos in `$assets/RC cars/`. It runs the tracker at successive media timestamps with Core ML, measures 360° heading against marked axle centers, and selects each car in a photo independently. It writes a local gallery and JSON diagnostics under `test-results/rover-heading/`. Open `index.html` to inspect the overlays.
