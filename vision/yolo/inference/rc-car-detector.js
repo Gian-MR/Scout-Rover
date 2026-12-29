@@ -1,5 +1,5 @@
 import { boxesInVideo } from "./rc-car-boxes.js";
-import { followsBox } from "../../rover-tracking/rover-association.js";
+import { coversSameCar, followsBox, grownFrom } from "../../rover-tracking/rover-association.js";
 
 // The exported model expects a square image with aspect-ratio-preserving padding.
 const modelSize = 640;
@@ -49,48 +49,108 @@ async function loadBrowserModel() {
   return (pixels) => request({ type: "detect", pixels }, [pixels.buffer]);
 }
 
+// A closer look can confidently detect the last axle as a car exits. A narrow
+// fragment must not replace the appearance used for re-entry matching.
+function isFragment(frame, box) {
+  const w = box.width * frame.width, h = box.height * frame.height;
+  const side = box.x < 0.01 || box.x + box.width > 0.99;
+  const end = box.y < 0.01 || box.y + box.height > 0.99;
+  return (side && w < 0.6 * h) || (end && h < 0.6 * w);
+}
+
 // The full frame may lose a car when the camera moves slowly past it.
 // A second scale can restore a real measurement without extending a stale
 // motion estimate. Keep all other detections available for association.
-export async function refineCarDetection(frame, focus, boxes, crop, detect) {
+// Set partial if the focus may cover only part of the car.
+export async function refineCarDetection(frame, focus, boxes, crop, detect, partial = false) {
   const nearby = boxes.filter((box) => followsBox(box, focus));
   const [weak] = nearby;
   if (nearby.length > 1 || weak?.confidence >= 0.35) return boxes;
 
-  // A crop can confidently detect the last axle as a car exits. A narrow
-  // fragment must not replace the appearance used for re-entry matching.
-  function fragment(box) {
-    const w = box.width * frame.width, h = box.height * frame.height;
-    const side = box.x < 0.01 || box.x + box.width > 0.99;
-    const end = box.y < 0.01 || box.y + box.height > 0.99;
-    return (side && w < 0.6 * h) || (end && h < 0.6 * w);
-  }
-  if (fragment(focus) || (weak && fragment(weak))) return boxes;
+  if (isFragment(frame, focus) || (weak && isFragment(frame, weak))) return boxes;
   const w = focus.width * frame.width, h = focus.height * frame.height;
-  const side = Math.ceil(1.6 * Math.max(w, h));
-  if (Math.min(w, h) < 36 || side >= Math.max(frame.width, frame.height)) return boxes;
+  if (Math.min(w, h) < 36) return boxes;
+  // No single magnification finds every car. Stop at the first one that does.
+  for (const scale of [1.6, 2, 1.4]) {
+    const side = Math.ceil(scale * Math.max(w, h));
+    if (side >= Math.max(frame.width, frame.height)) continue;
+    const local = await detectRegion(frame, crop, detect,
+      focus.x * frame.width + (w - side) / 2, focus.y * frame.height + (h - side) / 2, side);
+    const matches = local.filter((box) => followsBox(box, focus) || (partial && grownFrom(box, focus)));
+    if (matches.length !== 1 || matches[0].confidence < 0.35) continue;
+    const [match] = matches;
+    // A close-up of the hood alone can outscore the whole car. A retry is
+    // local to one sample, so a large change in scale needs a full-frame fit.
+    const areaRatio = match.width * match.height / (focus.width * focus.height);
+    if (areaRatio < 0.7 || (areaRatio > 1.45 && !partial)) continue;
+    if (isFragment(frame, match) || (weak && !followsBox(match, weak))) continue;
+    if (boxes.some((box) => box !== weak && followsBox(box, match))) continue;
+    return [match, ...boxes.filter((box) => box !== weak)];
+  }
+  return boxes;
+}
+
+// Detect inside a square region, shifted to stay within the frame, and map
+// the boxes back to fractions of the frame.
+async function detectRegion(frame, crop, detect, x, y, side) {
   const width = crop.width = Math.min(side, frame.width);
   const height = crop.height = Math.min(side, frame.height);
-  const left = Math.max(0, Math.min(frame.width - width, Math.round(focus.x * frame.width + (w - width) / 2)));
-  const top = Math.max(0, Math.min(frame.height - height, Math.round(focus.y * frame.height + (h - height) / 2)));
+  const left = Math.max(0, Math.min(frame.width - width, Math.round(x)));
+  const top = Math.max(0, Math.min(frame.height - height, Math.round(y)));
   crop.getContext("2d").drawImage(frame, left, top, width, height, 0, 0, width, height);
-  const local = await detect(crop);
-  const matches = local.map((box) => ({
+  return (await detect(crop)).map((box) => ({
     x: (left + box.x * width) / frame.width,
     y: (top + box.y * height) / frame.height,
     width: box.width * width / frame.width,
     height: box.height * height / frame.height,
     confidence: box.confidence,
-  })).filter((box) => followsBox(box, focus));
-  if (matches.length !== 1 || matches[0].confidence < 0.5) return boxes;
-  const [match] = matches;
-  // A close-up of the hood alone can outscore the whole car. A retry is
-  // local to one sample, so a large change in scale needs a full-frame fit.
-  const areaRatio = match.width * match.height / (focus.width * focus.height);
-  if (areaRatio < 0.7 || areaRatio > 1.45) return boxes;
-  if (fragment(match) || (weak && !followsBox(match, weak))) return boxes;
-  if (boxes.some((box) => box !== weak && followsBox(box, match))) return boxes;
-  return [match, ...boxes.filter((box) => box !== weak)];
+  }));
+}
+
+// Small cars disappear when a tall or wide frame is scaled to the model input.
+// Overlapping squares along the long side find them at a larger scale. A fine
+// search adds squares two thirds that size, for the smallest cars. Set whole to
+// skip narrow fragments at the frame's edge.
+export async function searchCarDetections(frame, boxes, crop, detect, { fine = false, whole = false } = {}) {
+  const short = Math.min(frame.width, frame.height);
+  const found = [];
+  const offsets = (length, side) => {
+    const steps = Math.ceil((length - side) / (0.4 * short));
+    return Array.from({ length: steps + 1 }, (_, i) => steps ? Math.round((length - side) * i / steps) : 0);
+  };
+  for (const side of fine ? [short, Math.round(short / 1.5)] : [short]) {
+    if (side === frame.width && side === frame.height) continue;
+    for (const top of offsets(frame.height, side)) for (const left of offsets(frame.width, side)) {
+      for (const box of await detectRegion(frame, crop, detect, left, top, side)) {
+        if (box.confidence < 0.35 || (whole && isFragment(frame, box))) continue;
+        // A square's inner border cuts cars in half. Prefer another square's whole view.
+        const edge = 0.01 * side;
+        const x = box.x * frame.width - left, y = box.y * frame.height - top;
+        const cut = (left > 0 && x < edge) || (top > 0 && y < edge) ||
+          (left + side < frame.width && x + box.width * frame.width > side - edge) ||
+          (top + side < frame.height && y + box.height * frame.height > side - edge);
+        found.push({ box, cut });
+      }
+    }
+  }
+  for (const box of boxes) {
+    if (box.confidence < 0.35) continue;
+    // Squares only see parts of a car that fills most of the frame. Two separate
+    // finds inside a large box are more likely two cars than parts of one.
+    const large = Math.max(box.width * frame.width, box.height * frame.height) >= 0.75 * short;
+    const inside = found.filter((item) => coversSameCar(item.box, box, 0.8));
+    const separate = inside.some((a) => inside.some((b) => !coversSameCar(a.box, b.box, 0.3)));
+    if (large && !separate) for (const item of inside) found.splice(found.indexOf(item), 1);
+    found.push({ box, cut: false });
+  }
+  found.sort((a, b) => a.cut - b.cut || b.box.confidence - a.box.confidence);
+  const kept = [];
+  for (const { box, cut } of found) {
+    // A slice of a car can reach past the padding of its whole view.
+    if (!kept.some((other) => coversSameCar(other, box, cut ? 0.3 : undefined))) kept.push(box);
+  }
+  // Weak full-frame boxes stay available unless a better view replaced them.
+  return [...kept, ...boxes.filter((box) => box.confidence < 0.35 && !kept.some((other) => coversSameCar(other, box)))];
 }
 
 export function createRcCarDetector() {
@@ -98,13 +158,17 @@ export function createRcCarDetector() {
   const crop = document.createElement("canvas");
   return {
     get backend() { return detector.backend; },
-    async detect(source, signal, focus, still = false) {
+    async detect(source, signal, focus, still = false, { search = false, fine = false, partial = false } = {}) {
       const boxes = await detector.detect(source, signal);
       // Close-up uploads can fill the detector input. Retry once with more
       // padding, using the same content transform to map boxes back.
       if (still && !boxes.length) return detector.detect(source, signal, 0.5);
-      if (!focus || detector.backend !== "Core ML") return boxes;
-      return refineCarDetection(source, focus, boxes, crop, (image) => detector.detect(image, signal));
+      if (detector.backend !== "Core ML") return boxes;
+      const detect = (image) => detector.detect(image, signal);
+      const refined = focus ? await refineCarDetection(source, focus, boxes, crop, detect, partial) : boxes;
+      if (!search) return refined;
+      // A whole car that just went missing may be leaving the frame.
+      return searchCarDetections(source, refined, crop, detect, { fine, whole: !!focus && !partial });
     },
   };
 }
