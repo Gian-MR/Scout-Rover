@@ -52,3 +52,34 @@ Use `node vision/mapping/evaluate-pose.js motion.json trial.json adaptive` and r
 - A report gives separate position percentiles, missing counts by cause, longest gap in samples and heading success with missing estimates counted as misses. Hand-supplied contacts test geometry alone. A complete field evaluation also needs independent, automatically detected contacts.
 
 Run `npm run test:unit` for projection, contact extraction, body fitting and scoring regressions. The fixture in `01_frontend/tests/pose-benchmark.test.mjs` includes a camera pan, motion, an occluded wheel, a lost transform and a new anchor.
+
+## Replay the parked Losi on square tiles
+
+This offline development trial uses the yellow Losi, a manually initialized square grid and an estimated focal length. It produces local JSON reports with no command output to the vehicle. Use the original 2160 × 3840 MOVs. Run from the repository root with Node 24 and the Python environment above.
+
+```sh
+scout_mapping_python() {
+  uv run --offline --no-project --python 3.12 --with opencv-python-headless --with onnxruntime python "$@"
+}
+scout_mapping_python -m unittest discover -s vision/mapping -p 'test_*.py'
+npm run test:unit
+for name in 01_stationary 02_sideways 03_orbit 04_distance; do
+  clip="$HOME/Downloads/Scout Assets/$name.MOV"
+  stem="test-results/m2/$name"
+  scout_mapping_python vision/mapping/benchmark_motion.py "$clip" "$stem.json" \
+    --grid vision/mapping/fixtures/parked-grid.json &&
+  scout_mapping_python vision/rover-tracking/extract_contacts.py \
+    "$clip" "$stem.json" "$stem-contacts.json" &&
+  node vision/mapping/evaluate-parked.js "$stem.json" "$stem-contacts.json" \
+    vision/mapping/fixtures/parked-landmarks.json > "$stem-pose.json" || break
+done
+```
+
+### How the grid experiment works
+
+- The seed file gives four clockwise corners of one tile at frame zero in **working pixels** (405 × 720 here). These are initial guesses. Occluded or offscreen corners were extrapolated, particularly in the stationary clip. The shared 570 px focal length is an approximation from tile perspective. Each clip has its own origin. Match the original orientation, crop, sampling stride and resolution. For another recording, supply a fresh seed and omit the final annotations argument unless separately labeled.
+- The grid method detects long lines after local contrast enhancement. It excludes the middle 64% of each car box along both dimensions when testing line midpoints. This preserves seams near the tires during closeups. Car edges, furniture and reflections can still interfere. The three comparison methods retain their original expanded masks. A robust point-to-line fit refines camera rotation and translation from a damped motion prediction. It requires support in both grid directions. A discontinuity or failed fit invalidates the seed. Fast movement can still jump a whole tile on a repetitive floor.
+- Each grid row maps upright source pixels to local tile coordinates with `toGrid`. Its inverse and `vertical` lift the plane toward the camera by a height in tile units. The estimated center uses four wheel landmarks raised by 6.35 cm, rejects side lengths more than 20% from the Losi dimensions and applies the rigid fit in `ground-pose.js`. The lower tire-edge observations are available separately. The yellow hood and wing provide front evidence. Coordinates in the pose file are estimated metres with y reversed for the ground convention. A missing pose stays null.
+- The landmark file maps frame numbers to integer tile coordinates and observed source pixels. These annotations are read only during scoring. The floor score excludes the seed frame. It checks consistency against the same seams visible to the estimator. Parked spread measures distance to the per-clip coordinate-wise median. Neither score checks absolute vehicle position. The camera transforms remain unscaled for other methods, and the grid estimates cannot authorize metric routing.
+
+See the [December parked results](../../docs/local-vision-results.md#parked-losi-on-24-inch-tiles).

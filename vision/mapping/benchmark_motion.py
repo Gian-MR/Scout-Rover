@@ -172,6 +172,13 @@ def benchmark(args):
     if not capture.isOpened():
         raise ValueError("Cannot open local clip")
     tracker = {name: Motion(name) for name in ("flow", "orb", "adaptive")}
+    if args.grid:
+        from grid_motion import GridMotion
+        settings = json.loads(args.grid.read_text())
+        seed = settings["clips"][args.clip.name]
+        if (settings["edge"], settings["stride"]) != (args.edge, args.stride):
+            raise ValueError("Check grid working resolution and sampling stride")
+        tracker["grid"] = GridMotion(seed["corners"], settings["focal"])
     detector = Cars()
     frames = []
     index = -1
@@ -194,7 +201,20 @@ def benchmark(args):
         row["cars"] = (boxes / np.tile(to_work.diagonal()[:2], 2)).tolist()
         mask = ground_mask(gray.shape, boxes, args.top, args.polygon)
         for name, model in tracker.items():
-            result = model.update(gray, mask, index)
+            if name == "grid":
+                if (w, h) != (settings["width"], settings["height"]):
+                    raise ValueError("Grid seed does not match oriented frame size")
+                # Allow seams that reach into the empty margins of a detection.
+                grid_mask = ground_mask(gray.shape, [], seed["top"], args.polygon)
+                for x, y, right, bottom in boxes:
+                    dx, dy = 0.18*(right-x), 0.18*(bottom-y)
+                    cv2.rectangle(grid_mask, (int(x+dx), int(y+dy)), (int(right-dx), int(bottom-dy)), 0, -1)
+                result = model.update(gray, grid_mask, index)
+                if result["toGrid"] is not None:
+                    result["toGrid"] = (result["toGrid"] @ to_work).tolist()
+                    result["vertical"] = (np.linalg.inv(to_work) @ result["vertical"]).tolist()
+            else:
+                result = model.update(gray, mask, index)
             if result["toAnchor"] is not None:
                 result["toAnchor"] = (np.linalg.inv(to_work) @ result["toAnchor"] @ to_work).tolist()
             row[name] = result
@@ -207,15 +227,18 @@ def benchmark(args):
         samples = [f[name] for f in frames]
         tracked = [r for r in samples if r["state"] == "tracked"]
         times = [r["ms"] for r in samples if r["state"] != "anchor"]
+        withheld = [r["withheldMedianPx"] for r in tracked if "withheldMedianPx" in r]
         summary[name] = {
             "tracked": len(tracked), "frames": len(samples), "anchors": sum(r["state"] == "anchor" for r in samples),
             "failures": dict(Counter(r["reason"] for r in samples if r["state"] == "lost")),
             "p95Ms": float(np.percentile(times, 95)) if times else None,
-            "medianWithheldPx": float(np.median([r["withheldMedianPx"] for r in tracked])) if tracked else None,
+            "medianWithheldPx": float(np.median(withheld)) if withheld else None,
         }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps({"direction": "source pixels to segment anchor pixels", "scale": "unscaled",
         "residualUnits": "working pixels", "edge": args.edge, "stride": args.stride, "top": args.top,
+        "clip": args.clip.name, "gridSeed": {**seed, "focal": settings["focal"],
+            "tileMetres": settings["tileMetres"], "scale": "estimated"} if args.grid else None,
         "polygon": args.polygon, "summary": summary, "frames": frames}, allow_nan=False))
     print(json.dumps(summary))
 
@@ -224,6 +247,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("clip", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--grid", type=Path, help="Optional square floor seed file")
     parser.add_argument("--stride", type=int, default=6)
     parser.add_argument("--edge", type=int, default=720)
     parser.add_argument("--top", type=float, default=0.25, help="Fraction to exclude at the top of each frame")

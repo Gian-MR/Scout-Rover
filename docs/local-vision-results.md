@@ -40,6 +40,23 @@ At about 10 Hz the adaptive retry recovered more tracks than optical flow alone.
 
 For IMG_1869, sampling at 20 Hz kept both ends of 224/316 shared 100 ms intervals in the same tracked segment, up from 158/316 at 10 Hz. The longest segment grew from 2.7 to 6.6 seconds. Residuals use working images with a 720 px long edge. These clips lack independent ground measurements, so position error in meters and return drift remain unknown.
 
+### Parked Losi on 24-inch tiles
+
+28 December 2026 · Offline development replay · OpenCV 5.1.0 and local MAE148 ONNX · [Reproduction commands](../vision/mapping/README.md#replay-the-parked-losi-on-square-tiles)
+
+The four portrait clips were sampled every sixth frame at about 10 Hz. The grid fit used manually estimated first-frame corners, a common approximate focal length, clip-specific upper masks and nominal 60.96 cm square spacing. Each clip used a separate grid. The generic adaptive method connected 797 of 913 frame intervals. With the additional tile information, the grid method connected 913 of 913. On the orbit this reduced 50 segments to one.
+
+| Clip | Adaptive / grid intervals connected | Center estimates | Front estimates | Median / p95 parked spread | Longest missing run | Scored floor points / p95 discrepancy |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stationary | 207 / 207 | 203/208 | 203 | 0.36 / 1.59 cm | 2 | 30/30 · 2.69 cm |
+| Sideways | 226 / 230 | 227/231 | 215 | 0.49 / 0.94 cm | 2 | 49/49 · 1.61 cm |
+| Orbit | 115 / 213 | 207/214 | 207 | 0.54 / 1.05 cm | 5 | 76/76 · 0.77 cm |
+| Distance | 249 / 263 | 246/264 | 246 | 0.19 / 1.04 cm | 12 | 51/51 · 0.84 cm |
+
+Four wheel candidates were found in 891/917 samples. Eight failed the dimension check, leaving 883 center estimates and 871 headings. The longest outage occurred at frames 186–252 during the close approach. No positions were filled in. The second run on cached grayscale frames and detections reproduced all 917 grid matrices to within 1e-9 absolute tolerance. Per-clip p95 grid updates took 11.7–14.6 ms in that run, excluding decode, detection, mask preparation and rover fitting.
+
+These scores measure repeatability. Spread is distance from each clip's median estimated center. The 206 post-seed floor marks check agreement with visually identified tile intersections. The tracker sees those same seams. None of the marks supplies an independent axle location or heading. The clips were used for development, including calibration and feature selection. The results cannot establish absolute accuracy, moving-car behavior, live latency or suitability for navigation.
+
 ## M3 and M4 simulation work
 
 Synthetic tests cover aging and occluded cells, conflicting observations, moving obstacles, terrain costs, clearance and invalidation after a map or vehicle change. The [2D station](../simulation/README.md) checks the complete trajectory before running an ordered route. Desktop and mobile-width checks cover keyboard placement, undo, export, pause, resume and a blocked second stop. The station still uses a manually drawn course. Camera-derived terrain, synchronized phone navigation and physical control remain outside this demonstration.
@@ -61,4 +78,4 @@ node 01_frontend/tests/vision-soak.mjs vision/datasets/mae148-rc-car-v5/test/ima
 
 See the [motion and pose commands](../vision/mapping/README.md). Use stride 3 for IMG_1862 and stride 6 for the other recordings. Use stride 3 for the denser IMG_1869 comparison.
 
-**Next field test.** Follow the [capture protocol](roadmap/11-testing-and-benchmarks.md). Start with a parked car and a sideways camera pass on a textured floor. Survey four ground points, reserve at least two independent distances and measure axle locations. Record a separate moving-car trial and hold out an entire session with known and unfamiliar cars for profile scoring.
+**Next field test.** Follow the [capture protocol](roadmap/11-testing-and-benchmarks.md). Use an independent run on a second surface and check actual center-to-center grout spacing on the original floor. Survey four ground points, reserve at least two independent distances and measure axle locations. Record a separate moving-car trial and hold out an entire session with known and unfamiliar cars for profile scoring.
