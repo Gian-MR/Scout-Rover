@@ -18,6 +18,23 @@ function paintBin(r, g, b) {
   return 4 + (Math.round(hue * 2) + 12) % 12;
 }
 
+function paintHue(profile) {
+  if (profile.name === losiName) return 6;
+  if (profile.name === vorzaName || profile.name === hpiName) return 5;
+  const totals = Array(colors).fill(0);
+  for (const view of profile.views) for (let i = 4; i < colors; i++) totals[i] += view[i];
+  const peak = Math.max(...totals);
+  return peak > 0 ? totals.indexOf(peak) : null;
+}
+
+// Whether a saved profile is the only one with its paint color.
+export function hasUniquePaint(profiles, index) {
+  const hue = profiles[index] ? paintHue(profiles[index]) : null;
+  // A profile without a known color could share it.
+  return hue !== null && profiles.every((profile, i) =>
+    !profile || i === index || ![hue, null].includes(paintHue(profile)));
+}
+
 // Compare the dominant paint hue against saved masked views. Neutral floor
 // pixels don't vote. Require dark tires/chassis and a unique paint match.
 export function matchRoverPaint(profiles, data) {
