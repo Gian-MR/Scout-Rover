@@ -79,6 +79,7 @@ try {
     await expect(status).toContainText("Car detected");
     const frame = await video.evaluate((v) => ({ width: v.videoWidth, height: v.videoHeight }));
     assert.equal(frame.height > frame.width, Boolean(clip.portrait));
+    await page.locator("#screen").scrollIntoViewIfNeeded();
     const bounds = await page.locator("#screen").boundingBox();
     const fit = frameFit(frame, bounds.width, bounds.height);
     await page.mouse.click(bounds.x + fit.left + clip.x * fit.width, bounds.y + fit.top + clip.y * fit.height);

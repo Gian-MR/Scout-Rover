@@ -809,6 +809,123 @@ aside {
   color: var(--muted);
   font-size: 12px;
 }
+.floor-panel:not([hidden]) {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.floor-panel h4 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.floor-panel p {
+  margin: 0;
+  min-height: 2.8em;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.floor-panel[data-state="tracking"] p {
+  color: var(--mint);
+}
+.floor-panel[data-state="lost"] p {
+  color: #ff9292;
+}
+.floor-panel dl {
+  margin: 8px 0;
+}
+.floor-panel dd {
+  font-family: var(--mono);
+}
+#floorMap {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+#floorMap[hidden] {
+  display: none;
+}
+.floor-dialog {
+  max-width: min(1100px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 20px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+}
+.floor-dialog::backdrop {
+  background: #060809cc;
+}
+.floor-dialog form {
+  display: flex;
+  gap: 24px;
+}
+#floorCorners {
+  display: block;
+  max-width: min(100%, 720px);
+  max-height: calc(100dvh - 90px);
+  cursor: crosshair;
+  touch-action: none;
+}
+#floorCorners:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+.floor-fields {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 220px;
+}
+.floor-fields h2,
+.floor-fields p {
+  margin: 0;
+}
+.floor-fields p,
+.floor-fields small {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+#floorOutside[aria-pressed="true"] {
+  color: var(--mint);
+  border-color: #628e77;
+  background: #20332b;
+}
+.floor-fields #floorPrompt {
+  color: var(--mint);
+}
+.floor-fields label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+}
+.floor-fields input {
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px var(--mono);
+}
+@media (max-width: 760px) {
+  .floor-dialog form {
+    flex-direction: column;
+  }
+  #floorCorners {
+    max-height: 60dvh;
+    margin-inline: auto;
+  }
+}
 .profile-select select,
 .mask-model select,
 #gapList,

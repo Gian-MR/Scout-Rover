@@ -14,7 +14,7 @@ const maxSampleWidth = 640;
 const motionEdge = 288;
 
 export function createCarTracking(onChange, {
-  loadDetector, mask, redraw, observe, onSelectionChange, clock = performance, isReplay = () => false,
+  loadDetector, mask, redraw, observe, onSelectionChange, onDetections, clock = performance, isReplay = () => false,
   isPaused = () => false, paint,
 }) {
   const association = createRoverAssociation();
@@ -440,6 +440,9 @@ export function createCarTracking(onChange, {
           return { view: whole ?? view.cutOff(box), cutOff: !whole };
         };
         let observation = association.update(boxes, sampledAt, { ...evidence, identify, lean, color, look });
+        // Only a box measured on these pixels, never one bridged by motion.
+        onDetections?.({ media, frame, boxes, sampledAt, locked: !!observation.box,
+          rover: boxes.includes(observation.box) ? observation.box : null });
         if (observation === previous) return;
         if (restoring && sample) {
           // The recorded colors cannot separate similar cars. Trust them only

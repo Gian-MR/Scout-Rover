@@ -57,6 +57,21 @@ Four wheel candidates were found in 891/917 samples. Eight failed the dimension 
 
 These scores measure repeatability. Spread is distance from each clip's median estimated center. The 206 post-seed floor marks check agreement with visually identified tile intersections. The tracker sees those same seams. None of the marks supplies an independent axle location or heading. The clips were used for development, including calibration and feature selection. The results cannot establish absolute accuracy, moving-car behavior, live latency or suitability for navigation.
 
+### Live floor map on the same clips
+
+28 December 2026 · Production preview in Chrome with Core ML detection · One clip at a time · [Commands and limits](../vision/mapping/README.md#track-the-floor-on-the-live-camera-or-an-uploaded-video)
+
+Each upload was marked on its first frame and played once in real time. The page was sampled about every 100 ms. Discrepancy is the distance from the displayed position to the offline median above. It checks that live and offline processing agree and does not measure absolute accuracy.
+
+| Clip | Floor tracked | Position shown | Median / p95 / max discrepancy |
+| --- | ---: | ---: | ---: |
+| Stationary | 181/181 | 181/181 | 1.4 / 2.7 / 4.1 cm |
+| Sideways | 198/198 | 198/198 | 0.9 / 1.6 / 1.8 cm |
+| Orbit | 182/182 | 182/182 | 0.9 / 1.7 / 2.0 cm |
+| Distance | 246/246 | 246/246 | 0.4 / 1.8 / 3.0 cm |
+
+A displayed position stays for up to one second after its measurement, so the counts hide shorter dropouts. The sideways clip also ran through a simulated device camera for 8 seconds, once held still during calibration (80/80) and once moving (79/79). A physical camera, a moving car and another floor remain untested.
+
 ## M3 and M4 simulation work
 
 Synthetic tests cover aging and occluded cells, conflicting observations, moving obstacles, terrain costs, clearance and invalidation after a map or vehicle change. The [2D station](../simulation/README.md) checks the complete trajectory before running an ordered route. Desktop and mobile-width checks cover keyboard placement, undo, export, pause, resume and a blocked second stop. The station still uses a manually drawn course. Camera-derived terrain, synchronized phone navigation and physical control remain outside this demonstration.

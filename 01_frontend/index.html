@@ -234,6 +234,20 @@
                 </select>
               </label>
             </fieldset>
+            <section id="floorPanel" class="floor-panel" data-state="idle" aria-labelledby="floorHeadingTitle" hidden>
+              <h4 id="floorHeadingTitle">Floor map</h4>
+              <p id="floorStatus" role="status"></p>
+              <canvas id="floorMap" role="img" aria-label="Top-down floor map of the rover and camera" hidden></canvas>
+              <dl>
+                <div><dt>Rover X / Y (est.)</dt><dd id="floorPosition">—</dd></div>
+                <div><dt>Rover heading</dt><dd id="floorHeading">—</dd></div>
+                <div><dt>Camera X / Y (est.)</dt><dd id="floorCamera">—</dd></div>
+              </dl>
+              <div class="session-actions">
+                <button id="floorSetup" type="button">Set floor grid</button>
+                <button id="floorStop" type="button" hidden>Stop</button>
+              </div>
+            </section>
             <dl>
               <div>
                 <dt>Mission</dt>
@@ -352,6 +366,28 @@
         </section>
       </section>
     </main>
+    <dialog id="floorDialog" class="floor-dialog" aria-labelledby="floorDialogTitle">
+      <form id="floorForm" method="dialog">
+        <div class="floor-image">
+          <canvas id="floorCorners" tabindex="0" role="application"
+            aria-label="Frozen camera frame. Arrow keys move the cursor and Enter marks a tile corner."></canvas>
+        </div>
+        <div class="floor-fields">
+          <h2 id="floorDialogTitle">Set floor grid</h2>
+          <p>Mark the four corners of one square floor tile, going around its edge. Pick a tile with clear seams on every side. Drag a corner to adjust it.</p>
+          <p id="floorPrompt" role="status"></p>
+          <label>Tile side (m)<input id="floorTile" type="number" min="0.05" max="5" step="any" value="0.6096" required></label>
+          <label>Focal length ÷ long image side<input id="floorFocal" type="number" min="0.3" max="3" step="any" value="0.79" required aria-describedby="floorFocalHelp"></label>
+          <small id="floorFocalHelp">0.79 was estimated from the iPhone 1× recordings. Other cameras and lenses need their own value.</small>
+          <div class="session-actions">
+            <button id="floorUndo" type="button" disabled>Undo corner</button>
+            <button id="floorOutside" type="button" aria-pressed="false" title="Extend the seams to place a corner outside the image">Show outside frame</button>
+            <button id="floorCancel" type="button">Cancel</button>
+          </div>
+          <button id="floorStart" class="primary" type="submit" disabled>Start tracking</button>
+        </div>
+      </form>
+    </dialog>
     <script src="/vendor/aruco/cv.js"></script>
     <script src="/vendor/aruco/aruco.js"></script>
     <script src="/vendor/aruco/apriltag_36h11.js"></script>

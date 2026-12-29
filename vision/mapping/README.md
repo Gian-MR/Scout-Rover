@@ -83,3 +83,23 @@ done
 - The landmark file maps frame numbers to integer tile coordinates and observed source pixels. These annotations are read only during scoring. The floor score excludes the seed frame. It checks consistency against the same seams visible to the estimator. Parked spread measures distance to the per-clip coordinate-wise median. Neither score checks absolute vehicle position. The camera transforms remain unscaled for other methods, and the grid estimates cannot authorize metric routing.
 
 See the [December parked results](../../docs/local-vision-results.md#parked-losi-on-24-inch-tiles).
+
+## Track the floor on the live camera or an uploaded video
+
+Run `npm run dev`, or build and preview. Select a camera or video, then **Set floor grid** under Floor map. Mark one square tile, enter its side length and start. **Show outside frame** leaves room for a corner cut off by a close-up. The panel maps the yellow Losi and the camera in estimated metres from the first marked corner.
+
+- `grid_worker.py` runs behind `/api/vision/grid` in both Vite servers, accepts loopback requests only and tracks one session at a time. A static deployment has no floor tracking.
+- `floor-map.js` copies the detector's own pixels. The grid, car boxes and wheels therefore share one frame and media time. Frames that arrive while the operator marks the still image are held for up to 45 seconds, then replayed to catch up with a moving camera.
+- The worker tries several upper masks on the marked frame and keeps the one with the most seam support. Steps up to 120 ms search close to the predicted seams first, so nearby reflections compete less.
+- A jump over a quarter tile, a 500 ms gap or too few seams ends the run. A live camera then needs a new grid. A recording restarts when playback passes the marked frame.
+- A locked car is the only one measured. Without a lock, the yellow Losi is found by paint and checked against its wheel dimensions. Other cars have no position yet.
+
+Known limits: a sudden move of about one whole tile between samples still looks like no movement. Glare lines within about 10 working pixels of a lone far seam can pull the grid. Compare the green tile on the video with the real seams. The default focal ratio of 0.79 comes from the iPhone 1x recordings.
+
+```sh
+STATION_URL=http://127.0.0.1:5173 node 01_frontend/tests/floor-clips.mjs "$HOME/Downloads/Scout Assets"    # add 01 to 04 for one clip
+STATION_URL=http://127.0.0.1:5173 node 01_frontend/tests/floor-live.mjs "$HOME/Downloads/Scout Assets"     # add --moving to calibrate in motion
+STATION_URL=http://127.0.0.1:5173 node 01_frontend/tests/floor-dialog.mjs
+```
+
+Run the clip tests alone. Two at once starved video decoding and caused a gap.

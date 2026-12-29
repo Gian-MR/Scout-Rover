@@ -10,6 +10,7 @@ import { detectAprilTag } from "../../../../vision/apriltag/detect-tag.js";
 import { drawTag } from "./tag-overlay.js";
 import { bindLiveDepth } from "./live-depth.js";
 import { bindTagTelemetry } from "./tag-telemetry.js";
+import { bindFloorMap } from "./floor-map.js";
 import { bindImageSource } from "./image-source.js";
 import { bindVideoPlayback } from "./video-playback.js";
 import { frameFit, readVideoFrame } from "./video-frame.js";
@@ -21,7 +22,7 @@ export const video = $("video");
 // Lock, heading and mask ages must stop advancing while a clip is paused.
 const trackingClock = { now: () => source === "clip" ? video.currentTime * 1000 : performance.now() };
 const tagTelemetry = bindTagTelemetry();
-let carTracking, imageSource, profiles;
+let carTracking, floor, imageSource, profiles;
 let stream = null,
   clipURL = "",
   sourceVersion = 0,
@@ -69,6 +70,17 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     draw();
   });
   const playback = bindVideoPlayback(video);
+  floor = bindFloorMap({
+    clock: trackingClock,
+    isReplay: () => source === "clip",
+    pause() {
+      const playing = !video.paused;
+      video.pause();
+      return playing;
+    },
+    play: () => void video.play().catch(() => {}),
+    redraw: draw,
+  });
   const maskStatus = $("maskStatus");
   roverMask = createRoverMask(maskStatus, () => source, () => {
     depth.refreshImageOverlay();
@@ -155,6 +167,9 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   carTracking = createCarTracking(updateCarStatus, {
     observe: session.observe,
     onSelectionChange: profiles.release,
+    onDetections: (sample) => {
+      if (source === "device" || source === "clip") floor.onDetections(sample);
+    },
     clock: trackingClock,
     isReplay: () => source === "clip",
     isPaused: () => source === "clip" && video.paused,
@@ -191,6 +206,8 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     yoloToggle.setAttribute("aria-pressed", String(enabled));
     carStatus.hidden = !enabled || source === "demo";
     carTracking.reset();
+    floor.interrupt();
+    floor.setVisible(enabled && (source === "device" || source === "clip"));
     syncVideoFrameCallback();
     if (enabled && source !== "demo") {
       updateCarStatus("waiting", carTracking.overlay.observation);
@@ -246,6 +263,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   function resetTracking(keepSelection = false) {
     timeline.reset(source);
     detected = lastFrameTime = lastMediaTime = null;
+    floor.interrupt();
     carTracking.reset({ keepSelection });
     roverMask.clear();
     tagTelemetry.resetObservation(performance.now());
@@ -275,7 +293,9 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     profiles.changeSource(s);
     session.changeSource(s);
     release();
+    floor.clear();
     source = s;
+    floor.setVisible(yoloEnabled && (s === "device" || s === "clip"));
     screen.style.removeProperty("--media-ratio");
     timeline.reset(s);
     $("videoToolbar").hidden = s !== "clip";
@@ -483,6 +503,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     if (source === "clip" && video.paused && frame && yoloEnabled && carStatus.dataset.state === "waiting") {
       void carTracking.sample(getFrame, now);
     }
+    floor.refresh();
     renderTrackingStatus();
     draw();
   }, 150);
@@ -491,6 +512,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
 export function drawCameraOverlays(ctx, width, height) {
   const frame = getFrame();
   if (!frame) return;
+  floor?.draw(ctx, frameFit(frame, width, height));
   if (carTracking) {
     const { observation, wheels, heading } = carTracking.overlay;
     roverMask.draw(ctx, frame, width, height, observation.box, false, carTracking.position);
