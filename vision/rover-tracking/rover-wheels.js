@@ -32,7 +32,7 @@ export function createWheelEstimator() {
   };
 }
 
-export function estimateWheelPoints({ data, width, height }) {
+export function estimateWheelPoints({ data, width, height }, maxDiagonalOffset = Infinity) {
   const size = width * height;
   const luminance = new Uint8Array(size);
   const yellow = new Uint8Array(size);
@@ -104,7 +104,7 @@ export function estimateWheelPoints({ data, width, height }) {
     for (const a of ranked[0]) for (const b of ranked[1]) {
       for (const c of ranked[2]) for (const d of ranked[3]) {
         const wheels = [a, b, c, d];
-        const fit = quadrilateralScore(wheels);
+        const fit = quadrilateralScore(wheels, maxDiagonalOffset);
         const score = fit + wheels.reduce((sum, point) => sum + candidateScore(point), 0);
         if (score > bestScore) {
           best = wheels;
@@ -264,7 +264,7 @@ function diagonalOffset([a, b, c, d]) {
   return Math.hypot(a.x + c.x - b.x - d.x, a.y + c.y - b.y - d.y);
 }
 
-function quadrilateralScore(wheels) {
+function quadrilateralScore(wheels, maxDiagonalOffset) {
   const [a, b, c, d] = wheels;
   const cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
   const turns = [cross(a, b, c), cross(b, c, d), cross(c, d, a), cross(d, a, b)];
@@ -275,6 +275,7 @@ function quadrilateralScore(wheels) {
   // two tires when the other axle is outside the frame.
   if (Math.min(...turns) < 0.32 * Math.max(...turns)) return -Infinity;
   const offset = diagonalOffset(wheels);
+  if (offset > maxDiagonalOffset) return -Infinity;
   // A foreshortened footprint needs two diagonals with similar midpoints.
   if (area < 0.2 && offset > 0.15) return -Infinity;
   // Prefer landmarks that span the crop over paint near the chassis center.
