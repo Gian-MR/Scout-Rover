@@ -181,10 +181,87 @@ try {
   await playing(240);
   await page.locator("#expand").click();
   await expect(page.locator(".viewer")).not.toHaveClass(/is-expanded/);
+  // Finish one depth request after a seek. It must never appear at the destination.
+  await page.getByRole("button", { name: "Pause video" }).click();
+  await timeline.fill("0.1");
+  await settled();
+  const started = Promise.withResolvers(), resume = Promise.withResolvers();
+  const secondRequest = Promise.withResolvers(), finish = Promise.withResolvers();
+  const third = Promise.withResolvers();
+  let count = 0;
+  await page.route("**/api/vision/depth", async (route) => {
+    if (++count === 1) {
+      started.resolve();
+      await resume.promise;
+    } else if (count === 2) {
+      secondRequest.resolve();
+      await finish.promise;
+    } else await third.promise;
+    await route.fulfill({ body: Buffer.from(new Float32Array([0, 1]).buffer),
+      headers: { "X-Depth-Width": "2", "X-Depth-Height": "1" } });
+  });
+  await page.locator("#liveDepth").click();
+  await started.promise;
+  await timeline.fill("0.8");
+  await settled();
+  resume.resolve();
+  await secondRequest.promise;
+  assert.equal(await page.locator("#depthComparison").isHidden(), true, "pre-seek depth was displayed");
+  finish.resolve();
+  await expect(page.locator("#depthComparison")).toBeVisible();
+  await timeline.fill("0.1");
+  await settled();
+  await expect(page.locator("#depthComparison")).toBeHidden();
+  third.resolve();
   await source.selectOption("images");
   await expect(page.locator("#videoToolbar")).toBeHidden();
   await expect(list.locator("option")).toHaveCount(0);
   await expect(page.locator("#imageToolbar")).toBeVisible();
+
+  await source.selectOption("demo");
+  const viewer = page.locator(".viewer");
+  const expanded = /is-expanded/;
+  await page.evaluate(() => { Element.prototype.nativeFullscreen = Element.prototype.requestFullscreen;
+    Element.prototype.requestFullscreen = () => Promise.reject(new Error("unavailable")); });
+  await page.locator("#expand").click();
+  await expect(viewer).toHaveClass(expanded);
+  await page.locator("#block").click();
+  await page.locator("#screen").press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(viewer).toHaveClass(expanded);
+  await page.keyboard.press("Escape");
+  await expect(viewer).not.toHaveClass(expanded);
+
+  await page.evaluate(() => { Element.prototype.requestFullscreen = Element.prototype.nativeFullscreen; });
+  await page.keyboard.press("f");
+  await expect(viewer).toHaveClass(expanded);
+  await page.keyboard.press("f");
+  await expect(viewer).not.toHaveClass(expanded);
+  const openPage = async (hash, id) => {
+    await page.evaluate((hash) => { location.hash = hash; }, hash);
+    await expect(page.locator(id)).toBeVisible();
+  };
+  await page.keyboard.press("f");
+  await expect(viewer).toHaveClass(expanded);
+  await openPage("#controller", "#controller");
+  await page.keyboard.press("f");
+  await expect(viewer).not.toHaveClass(expanded);
+  await page.keyboard.press("f");
+  await page.waitForTimeout(300);
+  await expect(viewer).not.toHaveClass(expanded);
+  await openPage("#overview", "#workspace");
+  // The hash changes before the hashchange event hides the viewer.
+  await page.evaluate(() => {
+    location.hash = "#controller";
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "f" }));
+  });
+  await page.waitForTimeout(300);
+  await expect(viewer).not.toHaveClass(expanded);
+  await openPage("#overview", "#workspace");
+  await page.keyboard.press("f");
+  await expect(viewer).toHaveClass(expanded);
+  await page.keyboard.press("f");
+  await expect(viewer).not.toHaveClass(expanded);
   assert.deepEqual(errors, []);
   console.log("Video selection, playback, switching, error recovery and mobile layout passed.");
 } finally {

@@ -1,12 +1,13 @@
-export function readVideoFrame(video) {
+export function readVideoFrame(video, timeline, metadata) {
   if (video.readyState < 2 || video.seeking || !video.videoWidth || !video.videoHeight) return null;
-  return {
+  const frame = {
     drawable: video,
     width: video.videoWidth,
     height: video.videoHeight,
     key: video.currentTime,
     still: false,
   };
+  return timeline ? timeline.identify(frame, metadata) : frame;
 }
 
 export function frameFit(frame, w, h) {

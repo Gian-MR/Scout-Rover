@@ -5,7 +5,12 @@
   "scripts": {
     "test": "node 01_frontend/tests/station.mjs",
     "dev": "vite 01_frontend --host 127.0.0.1",
-    "build": "vite build 01_frontend"
+    "build": "vite build 01_frontend",
+    "vision:prepare": "node vision/prepare-assets.js",
+    "vision:check": "node vision/prepare-assets.js --check",
+    "test:unit": "node --test 01_frontend/tests/*.test.mjs 01_frontend/tests/tag-geometry.mjs simulation/*.test.js",
+    "vision:inventory": "node vision/asset-inventory.js",
+    "test:offline": "node 01_frontend/tests/offline.mjs"
   },
   "keywords": [],
   "author": "",

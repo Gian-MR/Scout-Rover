@@ -33,12 +33,19 @@ struct VisionModel {
         input = buffer
     }
 
-    func predict(imageData: Data) throws -> (width: Int, height: Int, pixels: Data) {
-        guard let image = CIImage(data: imageData), image.extent.width > 0, image.extent.height > 0 else {
-            throw VisionError.invalidImage
-        }
+    func predict(imageData: Data, rgba: Bool) throws -> (width: Int, height: Int, pixels: Data) {
         let width = CVPixelBufferGetWidth(input)
         let height = CVPixelBufferGetHeight(input)
+        let image: CIImage
+        if rgba {
+            guard task == "yolo", imageData.count == width * height * 4,
+                  let sRGB = CGColorSpace(name: CGColorSpace.sRGB) else { throw VisionError.invalidImage }
+            image = CIImage(bitmapData: imageData, bytesPerRow: width * 4,
+                            size: CGSize(width: width, height: height), format: .RGBA8, colorSpace: sRGB)
+        } else {
+            guard let decoded = CIImage(data: imageData), !decoded.extent.isEmpty else { throw VisionError.invalidImage }
+            image = decoded
+        }
         let resized = image.transformed(by: CGAffineTransform(
             scaleX: CGFloat(width) / image.extent.width,
             y: CGFloat(height) / image.extent.height
@@ -125,7 +132,20 @@ struct VisionRunner {
         while let line = readLine() {
             do {
                 let parts = line.split(separator: " ", maxSplits: 1)
-                guard let encoded = parts.last, let image = Data(base64Encoded: String(encoded)) else {
+                let rgba = task == "yolo" && line == "rgba"
+                let image: Data
+                if rgba {
+                    // Use the same buffered stdin as readLine. The fixed-size
+                    // payload can contain arbitrary bytes, including newlines.
+                    var bytes = Data(count: 640 * 640 * 4)
+                    let count = bytes.withUnsafeMutableBytes { buffer in
+                        fread(buffer.baseAddress, 1, buffer.count, stdin)
+                    }
+                    guard count == bytes.count else { return }
+                    image = bytes
+                } else if let encoded = parts.last, let decoded = Data(base64Encoded: String(encoded)) {
+                    image = decoded
+                } else {
                     throw VisionError.invalidImage
                 }
                 let result = try autoreleasepool {
@@ -137,7 +157,7 @@ struct VisionRunner {
                         return try predictMask(image, prompt)
                     }
                     guard let model else { throw VisionError.unsupportedModel }
-                    return try model.predict(imageData: image)
+                    return try model.predict(imageData: image, rgba: rgba)
                 }
                 try stdout.write(contentsOf: Data("\(result.width) \(result.height) \(result.pixels.base64EncodedString())\n".utf8))
             } catch {

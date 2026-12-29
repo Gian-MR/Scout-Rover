@@ -5,10 +5,12 @@ export const STEP_SECONDS = 0.05;
 export const GOAL_RADIUS = 0.3;
 export const STOPPED_SPEED = 0.06;
 
-export function createEnvironment({ world, vehicle = DEFAULT_VEHICLE, maxSteps = 2400 }) {
+export function createEnvironment({ world, vehicle = DEFAULT_VEHICLE, maxSteps = 2400, uncertainty = 0 }) {
   const bounds = { left: 0, top: 0, right: world.width, bottom: world.height };
   world = { width: bounds.right, height: bounds.bottom };
   vehicle = validateVehicle(vehicle);
+  if (!Number.isFinite(uncertainty) || uncertainty < 0) throw new RangeError("Invalid position uncertainty");
+  const footprint = { length: vehicle.length + 2 * uncertainty, width: vehicle.width + 2 * uncertainty };
   if (![world.width, world.height].every((value) => Number.isFinite(value) && value > 0) ||
     !Number.isSafeInteger(maxSteps) || maxSteps <= 0) {
     throw new RangeError("Provide positive world dimensions and a positive integer step limit.");
@@ -36,13 +38,14 @@ export function createEnvironment({ world, vehicle = DEFAULT_VEHICLE, maxSteps =
   }
 
   function reset(scenario) {
-    const { start, goal: target, obstacles: barriers = [] } = scenario;
+    const { start, goal: target, obstacles: fixed = [], transient = [] } = scenario;
+    const barriers = [...fixed, ...transient];
     const validRect = (rect) =>
       [rect.left, rect.right, rect.top, rect.bottom].every(Number.isFinite) &&
       rect.left < rect.right && rect.top < rect.bottom &&
       containsPoint(bounds, rect.left, rect.top) && containsPoint(bounds, rect.right, rect.bottom);
     if (!barriers.every(validRect) || ![start.x, start.y, start.heading, target.x, target.y].every(Number.isFinite) ||
-      !canOccupy(start, world, vehicle, barriers) || !containsPoint(bounds, target.x, target.y) ||
+      !canOccupy(start, world, footprint, barriers) || !containsPoint(bounds, target.x, target.y) ||
       barriers.some((rect) => containsPoint(rect, target.x, target.y))) {
       throw new RangeError("Start, goal and obstacles must fit inside the course without overlaps at the start or goal.");
     }
@@ -74,7 +77,7 @@ export function createEnvironment({ world, vehicle = DEFAULT_VEHICLE, maxSteps =
     let pose = start;
     for (let i = 1; i <= samples; i++) {
       const next = moveAlongArc(start, travel * i / samples, command.steering, vehicle.wheelbase);
-      if (!canOccupy(next, world, vehicle, obstacles)) {
+      if (!canOccupy(next, world, footprint, obstacles)) {
         outcome = "collision";
         break;
       }

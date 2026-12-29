@@ -49,3 +49,74 @@ test("projection compares the visible part of a departing car without shrinking 
   assert.ok(Math.abs(aligned.x - (crop.x + 0.25)) < 1e-6);
   assert.equal(aligned.width, crop.width);
 });
+
+test("a busy mask runner keeps only the newest snapshot and clears it on seek", async (t) => {
+  const { createRoverMask } = await import("../src/features/camera/rover-mask.js");
+  const original = globalThis.document;
+  t.after(() => { if (original) globalThis.document = original; else delete globalThis.document; });
+  globalThis.document = { createElement: () => ({
+    getContext: () => ({ setTransform() {}, drawImage() {}, createImageData: () => ({ data: new Uint8Array(4) }) }),
+    toBlob: (done) => done(new Blob()),
+  }) };
+  const first = Promise.withResolvers(), next = Promise.withResolvers();
+  const ok = () => new Response(new Float32Array([0]), { headers: { "X-Mask-Width": "1", "X-Mask-Height": "1" } });
+  t.mock.method(globalThis, "fetch", () => first.promise);
+  const observed = [];
+  const mask = createRoverMask({}, () => "clip", () => {}, { now: () => 30 }, (media) => observed.push(media.key));
+  mask.setEnabled(true);
+  const submit = (key) => mask.sample({ key, width: 200, height: 100 }, box, key);
+  const started = submit(1);
+  await submit(2);
+  await submit(3);
+  assert.equal(mask.depthFrame.key, 1);
+  first.resolve(ok());
+  await started;
+  assert.equal(mask.depthFrame.key, 3);
+  mask.clear();
+  assert.equal(mask.depthFrame, null);
+  globalThis.fetch.mock.mockImplementation(() => next.promise);
+  const late = submit(4);
+  await submit(5);
+  mask.clear();
+  next.resolve(ok());
+  await late;
+  assert.deepEqual(observed, [1]);
+  assert.equal(mask.depthFrame, null);
+});
+
+test("a same-epoch motion estimate can prompt the next mask before YOLO finishes", async () => {
+  const { motionPrompt } = await import("../src/features/camera/rover-mask.js");
+  const id = { session: "run", source: "clip", epoch: 1, sequence: 1 };
+  const reference = { id, box, position, time: 20, wheels: [{ x: 0.3, y: 0.4 }] };
+  const frame = { id: { ...id, sequence: 2 }, position: { ...position, x: 0.2, y: 0.05 } };
+  const prompt = motionPrompt(reference, frame, 80);
+  assert.ok(Math.abs(prompt.box.x - 0.3) < 1e-6);
+  assert.ok(Math.abs(prompt.wheels[0].y - 0.35) < 1e-6);
+  assert.equal(motionPrompt(reference, frame, 170), null, "never chain predictions");
+  assert.equal(motionPrompt(reference, { ...frame, id: { ...frame.id, epoch: 2 } }, 80), null);
+  assert.equal(motionPrompt(reference, { ...frame, position: { ...position, origin: Symbol() } }, 80), null);
+  assert.equal(motionPrompt(reference, { ...frame, position: { ...position, x: 1 } }, 80), null);
+});
+
+test("a live crop can reach the mask runner without waiting for an idle canvas encoder", async (t) => {
+  const { createRoverMask } = await import("../src/features/camera/rover-mask.js");
+  const original = globalThis.document;
+  t.after(() => { if (original) globalThis.document = original; else delete globalThis.document; });
+  globalThis.document = { createElement: () => ({
+    getContext: () => ({ setTransform() {}, drawImage() {}, createImageData: () => ({ data: new Uint8Array(4) }) }),
+    toDataURL(type, quality) {
+      assert.equal(type, "image/jpeg");
+      assert.equal(quality, 0.92);
+      return "data:image/jpeg;base64,/9j/2Q==";
+    },
+    toBlob() { throw new Error("Busy browser"); },
+  }) };
+  const send = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 429 }));
+  const mask = createRoverMask({}, () => "clip", () => {}, { now: () => 20 });
+  mask.setEnabled(true);
+  await mask.sample({ key: 1, width: 200, height: 100 }, box, 10);
+  assert.equal(send.mock.callCount(), 1);
+  const { body } = send.mock.calls[0].arguments[1];
+  assert.equal(body.type, "image/jpeg");
+  assert.deepEqual([...new Uint8Array(await body.arrayBuffer())], [255, 216, 255, 217]);
+});

@@ -1,3 +1,4 @@
+import { sameFrame, sameTimeline } from "../../../../shared/protocol/frame.js";
 import { followsBox } from "../../../../vision/rover-tracking/rover-association.js";
 import {
   motionBetween, projectBox, registerSilhouette, resemblesRover,
@@ -13,6 +14,19 @@ const models = {
   mobilesam: { name: "MobileSAM", endpoint: "/api/vision/mask" },
   edgesam: { name: "EdgeSAM-3x", endpoint: "/api/vision/mask-edgesam" },
 };
+
+// Start a crop alongside detection when thumbnail motion still connects this
+// frame directly to a recent detector measurement. Never chain predictions.
+export function motionPrompt(reference, frame, time) {
+  if (!reference?.id || !sameTimeline(reference, frame) || frame.id.sequence <= reference.id.sequence ||
+      time < reference.time || time - reference.time > 125) return null;
+  const shift = motionBetween(reference.position, frame.position);
+  if (!shift) return null;
+  const box = projectBox(reference.box, shift);
+  if (box.width * box.height < reference.box.width * reference.box.height * 0.9) return null;
+  const wheels = reference.wheels?.map(({ x, y }) => ({ x: x + shift.x, y: y + shift.y }));
+  return { box, wheels };
+}
 
 export function liveMaskCrop({ crop, box, frame }, current, position, age) {
   if (age > maxLiveAge) return null;
@@ -78,12 +92,23 @@ function outline(values, width, height) {
   return canvas;
 }
 
-export function createRoverMask(status, getSource, onChange, clock = performance) {
+function encodeCrop(input, still) {
+  // On busy video feeds the browser can defer toBlob until after the mask
+  // expires. Only encode the bounded (at most 512²) live crop immediately.
+  if (still || !input.toDataURL) return new Promise((done) => input.toBlob(done, "image/jpeg", 0.92));
+  const encoded = input.toDataURL("image/jpeg", 0.92).split(",")[1];
+  const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(encoded)
+    : Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
+  return new Blob([bytes], { type: "image/jpeg" });
+}
+
+export function createRoverMask(status, getSource, onChange, clock = performance, observe, profiles) {
   const colors = document.createElement("canvas");
   colors.width = colors.height = maxMaskEdge;
   const colorContext = colors.getContext("2d", { willReadFrequently: true });
   let enabled = false;
   let pending = null;
+  let waiting = null;
   let result = null;
   let snapshot = null;
   let lastSampleAt = -Infinity;
@@ -98,9 +123,10 @@ export function createRoverMask(status, getSource, onChange, clock = performance
   }
 
   function clear(recovering = false) {
+    profiles?.resetView();
     const hadFrame = pending || result || snapshot;
     pending?.abort.abort();
-    pending = result = snapshot = null;
+    pending = waiting = result = snapshot = null;
     lastSampleAt = -Infinity;
     report(unavailable ? "rover mask unavailable · toggle to retry"
       : recovering ? "waiting for the rover to return" : "lock onto a car");
@@ -108,10 +134,10 @@ export function createRoverMask(status, getSource, onChange, clock = performance
   }
 
   function canSample(now) {
-    return enabled && !unavailable && !pending && now - lastSampleAt >= interval;
+    return enabled && !unavailable && now - lastSampleAt >= interval;
   }
 
-  return {
+  const mask = {
     canSample,
     get canCapture() { return enabled && !unavailable; },
     clear,
@@ -131,17 +157,21 @@ export function createRoverMask(status, getSource, onChange, clock = performance
     },
     async sample(frame, box, now, wheels) {
       if (!canSample(now)) return;
+      if (pending) {
+        waiting = { frame, box, now, wheels };
+        return;
+      }
       const selected = model;
       const ready = readyModels.has(selected);
       lastSampleAt = now;
       const job = { abort: new AbortController() };
       pending = job;
-      if (result?.frame.key !== frame.key && frame.still) result = null;
+      if (!sameFrame(result?.frame, frame) && frame.still) result = null;
       if (!frame.still) snapshot = { ...frame, maskSnapshot: true };
       report(ready ? "Core ML" : "starting Core ML");
       try {
         const { input, prompt, headers, crop } = prepareRoverCrop(frame, box, wheels);
-        const body = await new Promise((resolve) => input.toBlob(resolve, "image/jpeg", 0.92));
+        const body = await encodeCrop(input, frame.still);
         if (pending !== job) return;
         if (!body) throw new Error("Rover crop could not be encoded");
         const signal = AbortSignal.any([job.abort.signal, AbortSignal.timeout(ready ? 12000 : 240000)]);
@@ -170,13 +200,19 @@ export function createRoverMask(status, getSource, onChange, clock = performance
         }
         readyModels.add(selected);
         let values = new Float32Array(bytes);
-        if (!frame.still && width === maxMaskEdge && height === maxMaskEdge) {
+        let image = null;
+        if (width === maxMaskEdge && height === maxMaskEdge) {
           colorContext.drawImage(input, 0, 0, width, height);
-          const image = colorContext.getImageData(0, 0, width, height);
-          values = refineVideoMask(values, image, prompt, crop);
+          image = colorContext.getImageData(0, 0, width, height);
+          if (!frame.still) values = refineVideoMask(values, image, prompt, crop);
         }
+        profiles?.silhouette(frame, box, image, values);
         const canvas = outline(values, width, height);
         result = { frame, box, crop, canvas, sampledAt: now };
+        observe?.(frame, "mask", {
+          model: selected === "mobilesam" ? "mobilesam-1a87f0e" : "edgesam-3x-32266dd",
+          width, height, visible: !!canvas, backend: "Core ML", prompt: frame.projected ? "motion" : "detection",
+        }, { crop });
         report(canvas ? "Core ML" : "no outline found");
         onChange();
       } catch {
@@ -185,14 +221,20 @@ export function createRoverMask(status, getSource, onChange, clock = performance
         unavailable = true;
         clear();
       } finally {
-        if (pending === job) pending = null;
+        if (pending === job) {
+          const next = waiting;
+          pending = waiting = null;
+          if (next && (next.frame.still || clock.now() - next.now <= maxLiveAge)) {
+            void mask.sample(next.frame, next.box, next.now, next.wheels);
+          }
+        }
       }
     },
     draw(ctx, frame, width, height, box, exact = false, position = null) {
-      if (!result?.canvas || !box || !frame) return;
+      if (!result?.canvas || !box || !sameTimeline(result.frame, frame)) return;
       let crop = result.crop;
       if (frame.still || exact) {
-        if (result.frame.key !== frame.key) return;
+        if (!sameFrame(result.frame, frame)) return;
       } else {
         crop = liveMaskCrop(result, box, position, clock.now() - result.sampledAt);
         if (!crop) return;
@@ -215,4 +257,5 @@ export function createRoverMask(status, getSource, onChange, clock = performance
       ctx.restore();
     },
   };
+  return mask;
 }

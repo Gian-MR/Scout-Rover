@@ -4,11 +4,33 @@ Choose **2D simulation** in the Camera workspace. Draw rectangular obstacles, pl
 
 The world is 20 by 12 meters. X increases right and Y increases down. Heading is in radians, clockwise from the positive X axis. Pose is reported at the center of the vehicle. The model uses bicycle steering and a rectangular body with acceleration, braking, and reverse limits. It assumes level ground and no tire slip.
 
+## Drive an ordered route
+
+Choose **Add waypoint** and click each stop in order, or focus the course and use the arrow keys and Enter. **Undo waypoint** removes the last pending stop. **Set goal** replaces the route. The preview simulates every leg with the current vehicle settings. If a leg fails, the station identifies that waypoint and disables playback for the whole route. **Stop simulation** pauses the rover. Running again plans the remaining stops from the current pose.
+
+Choose **Download scenario** before starting or while paused. The JSON includes the current pose, vehicle, world, obstacles and remaining `goals`. The single `goal` field holds the first pending stop for older clients. To play all stops from a parsed export, use the mission interface from the repository root.
+
+```js
+import { simulateMission, createPlayback } from "./simulation/mission.js";
+
+const plan = simulateMission(config);
+if (plan.outcome === "ready") {
+  const playback = createPlayback(plan);
+  while (playback.step().state === "running") {
+    // Each step advances the simulated rover by 50 ms.
+  }
+} else {
+  console.log(plan.failedWaypoint, plan.outcome);
+}
+```
+
+The camera, photo and video views only annotate the image. The simulator never sends commands to hardware.
+
 ## Headless training interface
 
 Import `createEnvironment` from `environment.js`. The environment runs entirely in JavaScript and shares its physics with the browser. Each call to `step` advances exactly 50 ms. Call it in a loop to train without rendering or waiting for wall-clock time.
 
-To use a course drawn in the browser, place a goal and choose **Download scenario**. The JSON bundles the world, applied vehicle settings, current rover pose, goal, and obstacle geometry. Pass the parsed JSON to both `createEnvironment(config)` and `env.reset(config)`.
+To work on one leg with a custom controller, pass the parsed JSON to both `createEnvironment(config)` and `env.reset(config)`.
 
 ```js
 import { createEnvironment } from "./simulation/environment.js";
@@ -35,4 +57,4 @@ observation = result.observation;
 - **Reward** is the progress in meters minus a small time penalty. Arrival adds 5 and a collision subtracts 5. A stopped rover within 0.30 m of the goal terminates successfully. A collision also terminates the episode. The step limit truncates it.
 - **Episodes** take start, goal, and obstacle geometry on reset. Supply different valid layouts to train or evaluate generalization. The waypoint driver is a baseline. A trainer can send its own actions to the same environment.
 
-Run the headless checks with `node --test simulation/environment.test.js`.
+Run the headless checks with `node --test simulation/*.test.js`. With the local station running, use `node 01_frontend/tests/waypoints.mjs` for the desktop and mobile browser checks.

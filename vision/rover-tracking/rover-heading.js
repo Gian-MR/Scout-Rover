@@ -151,6 +151,25 @@ function axis([a, b, c, d], frame) {
   return { x: x / length, y: y / length };
 }
 
+// Different sampling scales can move thin wing edges across a pixel. They
+// are corroboration within a still image, never independent video evidence.
+export function agreeStillFront(points, fits, frame) {
+  if (!points) return null;
+  const original = axis(points, frame);
+  let votes = 0, front = null;
+  for (const fit of fits) {
+    if (!fit.points || fit.front == null) continue;
+    const candidate = axis(fit.points, frame);
+    const dot = original.x * candidate.x + original.y * candidate.y;
+    if (!(Math.abs(dot) >= Math.cos(Math.PI / 12))) continue;
+    const end = dot < 0 ? 1 - fit.front : fit.front;
+    if (front !== null && end !== front) return null;
+    front = end;
+    votes++;
+  }
+  return votes >= 2 ? front : null;
+}
+
 function matchingEnd(a, b) {
   const dot = a.x * b.x + a.y * b.y;
   return Math.abs(dot) >= 0.7 ? Number(dot < 0) : null;

@@ -212,10 +212,13 @@
               ><button id="block" aria-pressed="false">
                 <i data-icon="brick-wall"></i>Obstacle
               </button>
+              <button id="waypoint" type="button" aria-pressed="false">Add waypoint</button>
+              <button id="undoWaypoint" type="button" disabled>Undo waypoint</button>
               <button id="removeBarrier" type="button" aria-pressed="false" disabled>
                 Remove barrier
               </button>
             </div>
+            <ol id="waypointList" aria-label="Ordered stops" hidden></ol>
             <fieldset id="visionControls" class="vision-controls" hidden>
               <legend>Vision</legend>
               <button id="enableYolo" type="button" aria-pressed="true">YOLO MAE</button>
@@ -231,6 +234,20 @@
                 </select>
               </label>
             </fieldset>
+            <section id="floorPanel" class="floor-panel" data-state="idle" aria-labelledby="floorHeadingTitle" hidden>
+              <h4 id="floorHeadingTitle">Floor map</h4>
+              <p id="floorStatus" role="status"></p>
+              <canvas id="floorMap" role="img" aria-label="Top-down floor map of the rover and camera" hidden></canvas>
+              <dl>
+                <div><dt>Rover X / Y (est.)</dt><dd id="floorPosition">—</dd></div>
+                <div><dt>Rover heading</dt><dd id="floorHeading">—</dd></div>
+                <div><dt>Camera X / Y (est.)</dt><dd id="floorCamera">—</dd></div>
+              </dl>
+              <div class="session-actions">
+                <button id="floorSetup" type="button">Set floor grid</button>
+                <button id="floorStop" type="button" hidden>Stop</button>
+              </div>
+            </section>
             <dl>
               <div>
                 <dt>Mission</dt>
@@ -247,6 +264,61 @@
               <i data-icon="rotate-ccw"></i>Clear course
             </button>
             <button id="exportScenario" type="button" disabled>Download scenario</button>
+            <details id="profilePanel" class="vehicle-setup" hidden>
+              <summary>Rover profile · <span id="profileSummary">Generic</span></summary>
+              <label class="profile-select">Current lock
+                <select id="profileChoice" disabled></select>
+              </label>
+              <p>Click a car to match its paint. Save masked views to teach other profiles. Override any match with Current lock.</p>
+              <label class="profile-select">Edit slot
+                <select id="profileSlot"></select>
+              </label>
+              <button id="loadEightT" type="button">Load 8IGHT-T 2.0 preset</button>
+              <button id="loadVorza" type="button">Load Vorza preset</button>
+              <button id="loadHpi" type="button">Load HPI Firestorm preset</button>
+              <form id="profileEditor">
+                <label class="profile-name">Profile name<input id="profileName" name="name" maxlength="40" required></label>
+                <details>
+                  <summary>Measured dimensions and limits</summary>
+                  <p>Optional. Leave unknown values blank.</p>
+                  <div id="profileFields"></div>
+                </details>
+                <button id="saveProfile" type="submit">Save profile</button>
+              </form>
+              <div class="session-actions">
+                <button id="addReference" type="button" disabled>Save masked view</button>
+                <button id="deleteProfile" type="button" disabled>Delete profile</button>
+              </div>
+              <p id="profileMessage" role="status"></p>
+            </details>
+            <details id="sessionPanel" class="session-panel" hidden>
+              <summary>Local session <span id="sessionCount"></span></summary>
+              <p id="sessionStatus" role="status"></p>
+              <div id="recordOptions">
+                <label><input type="checkbox" id="recordOverlays"> Include overlay coordinates</label>
+                <label><input type="checkbox" id="recordDepth"> Save raw depth once per second</label>
+                <label id="videoOption"><input type="checkbox" id="recordVideo"> Include silent camera video</label>
+              </div>
+              <div id="sessionReview" hidden>
+                <canvas id="sessionPreview" hidden aria-label="Recorded frame preview" aria-describedby="previewCaption"></canvas>
+                <p id="previewCaption"></p>
+                <input type="range" id="sessionFrame" aria-label="Recorded frame" min="1" value="1">
+                <output id="frameReadout" for="sessionFrame"></output>
+                <div class="session-actions">
+                  <button id="reviewDepth" type="button" hidden aria-pressed="false">Depth samples</button>
+                  <button id="attachVideo" type="button" hidden>Attach video</button>
+                  <input type="file" id="reviewFile" accept="video/*,.mov,.webm" hidden>
+                </div>
+              </div>
+              <div class="session-actions">
+                <button id="recordSession" type="button">Record</button>
+                <button id="openSession" type="button">Open JSON</button>
+                <input type="file" id="sessionFile" accept=".json" hidden>
+                <button id="saveSession" type="button" hidden>Save JSON</button>
+                <button id="saveVideo" type="button" hidden>Save video</button>
+                <button id="clearSession" type="button" hidden>Clear session</button>
+              </div>
+            </details>
             <details id="vehicleSetup" class="vehicle-setup">
               <summary>RC vehicle setup</summary>
               <p id="vehicleSettingsStatus" role="status">Example values. Enter your measured specs.</p>
@@ -281,7 +353,7 @@
         <div class="bench"><div><span class="role" id="benchRole"></span><h2 id="benchName"></h2><img id="benchImage" alt=""><div class="metrics" id="benchMetrics"></div></div>
         <div class="bench-controls"><h2>Action tests</h2><p id="benchStatus" role="status"></p><div id="benchActions"></div><button id="benchStop">Stop test</button>
           <div class="response" id="benchDiagnostic" hidden>
-            <h4 id="diagnosticTitle"></h4><div id="wheelMount"></div>
+            <h3 id="diagnosticTitle"></h3><div id="wheelMount"></div>
             <div class="readouts"><span>Requested <b id="benchCommand"></b></span><span>Simulated feedback <b id="benchFeedback"></b></span></div>
             <p id="testResult" role="status"></p>
           </div></div></div>
@@ -294,6 +366,28 @@
         </section>
       </section>
     </main>
+    <dialog id="floorDialog" class="floor-dialog" aria-labelledby="floorDialogTitle">
+      <form id="floorForm" method="dialog">
+        <div class="floor-image">
+          <canvas id="floorCorners" tabindex="0" role="application"
+            aria-label="Frozen camera frame. Arrow keys move the cursor and Enter marks a tile corner."></canvas>
+        </div>
+        <div class="floor-fields">
+          <h2 id="floorDialogTitle">Set floor grid</h2>
+          <p>Mark the four corners of one square floor tile, going around its edge. Pick a tile with clear seams on every side. Drag a corner to adjust it.</p>
+          <p id="floorPrompt" role="status"></p>
+          <label>Tile side (m)<input id="floorTile" type="number" min="0.05" max="5" step="any" value="0.6096" required></label>
+          <label>Focal length ÷ long image side<input id="floorFocal" type="number" min="0.3" max="3" step="any" value="0.79" required aria-describedby="floorFocalHelp"></label>
+          <small id="floorFocalHelp">0.79 was estimated from the iPhone 1× recordings. Other cameras and lenses need their own value.</small>
+          <div class="session-actions">
+            <button id="floorUndo" type="button" disabled>Undo corner</button>
+            <button id="floorOutside" type="button" aria-pressed="false" title="Extend the seams to place a corner outside the image">Show outside frame</button>
+            <button id="floorCancel" type="button">Cancel</button>
+          </div>
+          <button id="floorStart" class="primary" type="submit" disabled>Start tracking</button>
+        </div>
+      </form>
+    </dialog>
     <script src="/vendor/aruco/cv.js"></script>
     <script src="/vendor/aruco/aruco.js"></script>
     <script src="/vendor/aruco/apriltag_36h11.js"></script>

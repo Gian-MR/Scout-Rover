@@ -2,7 +2,9 @@ import { env, InferenceSession, Tensor } from "onnxruntime-web/wasm";
 import wasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
 import wasmModuleUrl from "onnxruntime-web/ort-wasm-simd-threaded.mjs?url";
 
-const modelUrl = "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model_quantized.onnx";
+import { localModel } from "../local-model.js";
+
+const modelName = "depth-v2-small-4472b73.onnx";
 const mean = [0.485, 0.456, 0.406];
 const deviation = [0.229, 0.224, 0.225];
 const canvas = new OffscreenCanvas(1, 1);
@@ -50,7 +52,7 @@ self.onmessage = async ({ data }) => {
     } else {
       env.wasm.numThreads = 1;
       env.wasm.wasmPaths = { wasm: wasmUrl, mjs: wasmModuleUrl };
-      session = await InferenceSession.create(modelUrl, { executionProviders: ["wasm"] });
+      session = await InferenceSession.create(await localModel("/models/" + modelName, modelName), { executionProviders: ["wasm"] });
       self.postMessage({ ready: true });
     }
   } catch (error) {

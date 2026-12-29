@@ -1,3 +1,6 @@
+import { bindProfiles } from "./profile-panel.js";
+import { bindSessionPanel } from "../session/session-panel.js";
+import { createFrameTimeline } from "../../../../shared/protocol/frame.js";
 import { $, icons } from "../../shared/dom.js";
 import { log } from "../session/activity.js";
 import { createCarTracking } from "./car-tracking.js";
@@ -7,17 +10,19 @@ import { detectAprilTag } from "../../../../vision/apriltag/detect-tag.js";
 import { drawTag } from "./tag-overlay.js";
 import { bindLiveDepth } from "./live-depth.js";
 import { bindTagTelemetry } from "./tag-telemetry.js";
+import { bindFloorMap } from "./floor-map.js";
 import { bindImageSource } from "./image-source.js";
 import { bindVideoPlayback } from "./video-playback.js";
 import { frameFit, readVideoFrame } from "./video-frame.js";
 export let source = "demo";
 export let detected = null;
+let timeline, session;
 const screen = $("screen");
 export const video = $("video");
 // Lock, heading and mask ages must stop advancing while a clip is paused.
 const trackingClock = { now: () => source === "clip" ? video.currentTime * 1000 : performance.now() };
 const tagTelemetry = bindTagTelemetry();
-let carTracking, imageSource;
+let carTracking, floor, imageSource, profiles;
 let stream = null,
   clipURL = "",
   sourceVersion = 0,
@@ -30,7 +35,7 @@ export function imageViewport(width, height) {
 
 function getFrame() {
   if (source === "demo") return null;
-  return source === "images" ? imageSource.frame : readVideoFrame(video);
+  return source === "images" ? timeline.identify(imageSource.frame) : readVideoFrame(video, timeline);
 }
 
 export function selectCameraRover(event) {
@@ -45,17 +50,43 @@ function selectRoverAt(event, surface, frame) {
   const x = (event.clientX - bounds.left - viewport.left) / viewport.width;
   const y = (event.clientY - bounds.top - viewport.top) / viewport.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return false;
-  return carTracking.select({ x, y }, trackingClock.now(), frame.still);
+  const handled = carTracking.select({ x, y }, trackingClock.now(), frame.still);
+  if (handled) session.observe(frame, "selection", { state: carTracking.overlay.observation.state }, { x, y });
+  return handled;
 }
 
 export function bindCamera(onSourceChange, draw, onImageChange) {
+  video.addEventListener("resize", () => {
+    if ((source === "device" || source === "clip") && video.videoWidth && video.videoHeight) {
+      screen.style.setProperty("--media-ratio", video.videoWidth / video.videoHeight);
+    }
+  });
+  let yoloEnabled = true;
+  session = bindSessionPanel(video);
+  timeline = createFrameTimeline(crypto.randomUUID(), source, undefined, (frame) => session.capture(frame, yoloEnabled));
+  profiles = bindProfiles(session.observe, (profile) => {
+    carTracking.setProfile(profile);
+    depth.refreshImageOverlay();
+    draw();
+  });
   const playback = bindVideoPlayback(video);
+  floor = bindFloorMap({
+    clock: trackingClock,
+    isReplay: () => source === "clip",
+    pause() {
+      const playing = !video.paused;
+      video.pause();
+      return playing;
+    },
+    play: () => void video.play().catch(() => {}),
+    redraw: draw,
+  });
   const maskStatus = $("maskStatus");
   roverMask = createRoverMask(maskStatus, () => source, () => {
     depth.refreshImageOverlay();
     depth.refreshMaskOverlay();
     draw();
-  }, trackingClock);
+  }, trackingClock, session.observe, profiles);
   const depth = bindLiveDepth(() => roverMask.depthFrame ?? getFrame(), (frame) => {
     const { observation, wheels, heading } = frame.roverOverlay ?? carTracking.overlay;
     const geometry = tagTelemetry.roverGeometry;
@@ -64,16 +95,17 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
       roverMask.draw(ctx, frame, width, height, observation.box, true);
       if (yoloEnabled) {
         drawRoverTrack(ctx, observation, tagEnabled() ? geometry : null, frame, width, height,
-          skeletonEnabled ? wheels : null, heading);
+          skeletonEnabled ? wheels : null, heading, carTracking.profileName);
       }
       if (frame.still && tagEnabled()) drawTag(ctx, tag, frame, width, height);
     };
-  }, selectRoverAt);
+  }, selectRoverAt, session.observe);
   const tagToggle = $("enableAprilTag");
   const markerLink = $("markerLink");
   const tagEnabled = () => tagToggle.getAttribute("aria-pressed") === "true";
   function updateTag(frame, now) {
     detected = tagEnabled() && frame ? detectAprilTag(frame.drawable) : null;
+    if (tagEnabled() && frame) session.observe(frame, "tag", { model: "36h11", found: !!detected }, detected);
     tagTelemetry.update(detected, frame, now);
   }
 
@@ -88,8 +120,9 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   };
 
   imageSource = bindImageSource((frame, file, replacing) => {
+    screen.style.setProperty("--media-ratio", frame.width / frame.height);
     resetTracking();
-    updateTag(frame, performance.now());
+    updateTag(timeline.identify(frame), performance.now());
     depth.changeImage();
     onImageChange(file, replacing);
   });
@@ -100,13 +133,13 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   const maskToggle = $("enableMask");
   const maskModel = $("maskModel");
   roverMask.setModel(maskModel.value);
-  let yoloEnabled = true;
   let skeletonEnabled = true;
   let maskEnabled = false;
-  let yoloFrameCallback = null;
-  let lastYoloFrameTime = null;
+  let videoFrameCallback = null;
+  let lastMediaTime = null;
 
   function updateCarStatus(state, observation, sampledAt, hasSkeleton) {
+    profiles.track(state, getFrame(), observation.box, carTracking?.paint);
     if (source === "clip") playback.observe(state, sampledAt, hasSkeleton);
     const searching = source === "images" ? "No car detected in this image" : "Waiting for a car";
     const description = {
@@ -116,7 +149,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
         observation.candidates.length ? "Car detected · click your rover to lock" : searching,
       confirmed: "Rover locked · click again to release",
       recovering: "Looking for the selected rover",
-      lost: "Rover lost · click your rover to re-lock",
+      lost: "Rover lost · still looking · click a car to override",
       unavailable: "Rover detector unavailable",
     }[state];
     if (!yoloEnabled) return;
@@ -132,9 +165,16 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   }
 
   carTracking = createCarTracking(updateCarStatus, {
+    observe: session.observe,
+    onSelectionChange: profiles.release,
+    onDetections: (sample) => {
+      if (source === "device" || source === "clip") floor.onDetections(sample);
+    },
     clock: trackingClock,
     isReplay: () => source === "clip",
+    isPaused: () => source === "clip" && video.paused,
     mask: roverMask,
+    paint: profiles.paint,
     redraw: draw,
     async loadDetector() {
       const { createRcCarDetector } = await import("../../../../vision/yolo/inference/rc-car-detector.js");
@@ -166,7 +206,9 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     yoloToggle.setAttribute("aria-pressed", String(enabled));
     carStatus.hidden = !enabled || source === "demo";
     carTracking.reset();
-    syncYoloFrameCallback();
+    floor.interrupt();
+    floor.setVisible(enabled && (source === "device" || source === "clip"));
+    syncVideoFrameCallback();
     if (enabled && source !== "demo") {
       updateCarStatus("waiting", carTracking.overlay.observation);
       carTracking.preload();
@@ -193,31 +235,35 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     if (maskEnabled) carTracking.sampleStillMask();
   };
 
-  function usesYoloVideoFrames() {
-    return (source === "device" || source === "clip") && yoloEnabled &&
+  function usesVideoFrames() {
+    return (source === "device" || source === "clip") &&
       typeof video.requestVideoFrameCallback === "function";
   }
 
-  function syncYoloFrameCallback() {
-    if (source === "demo" || document.hidden || !usesYoloVideoFrames()) {
-      if (yoloFrameCallback !== null) video.cancelVideoFrameCallback(yoloFrameCallback);
-      yoloFrameCallback = lastYoloFrameTime = null;
-    } else if (yoloFrameCallback === null) {
-      yoloFrameCallback = video.requestVideoFrameCallback(sampleYoloFrame);
+  function syncVideoFrameCallback() {
+    if (source === "demo" || document.hidden || !usesVideoFrames()) {
+      if (videoFrameCallback !== null) video.cancelVideoFrameCallback(videoFrameCallback);
+      videoFrameCallback = lastMediaTime = null;
+    } else if (videoFrameCallback === null) {
+      videoFrameCallback = video.requestVideoFrameCallback(sampleVideoFrame);
     }
   }
 
-  function sampleYoloFrame(_now, { mediaTime }) {
-    yoloFrameCallback = null;
-    syncYoloFrameCallback();
-    if (yoloFrameCallback === null || video.seeking || mediaTime === lastYoloFrameTime) return;
-    if (lastYoloFrameTime !== null && mediaTime < lastYoloFrameTime) resetVideoTracking();
-    lastYoloFrameTime = mediaTime;
-    void carTracking.sample(getFrame, trackingClock.now());
+  function sampleVideoFrame(_now, metadata) {
+    const { mediaTime } = metadata;
+    videoFrameCallback = null;
+    syncVideoFrameCallback();
+    if (videoFrameCallback === null || video.seeking) return;
+    if (lastMediaTime !== null && mediaTime < lastMediaTime) resetVideoTracking();
+    lastMediaTime = mediaTime;
+    readVideoFrame(video, timeline, metadata);
+    if (yoloEnabled) void carTracking.sample(getFrame, trackingClock.now());
   }
 
   function resetTracking(keepSelection = false) {
-    detected = lastFrameTime = lastYoloFrameTime = null;
+    timeline.reset(source);
+    detected = lastFrameTime = lastMediaTime = null;
+    floor.interrupt();
     carTracking.reset({ keepSelection });
     roverMask.clear();
     tagTelemetry.resetObservation(performance.now());
@@ -244,8 +290,14 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   let clips = [];
 
   function showSource(s) {
+    profiles.changeSource(s);
+    session.changeSource(s);
     release();
+    floor.clear();
     source = s;
+    floor.setVisible(yoloEnabled && (s === "device" || s === "clip"));
+    screen.style.removeProperty("--media-ratio");
+    timeline.reset(s);
     $("videoToolbar").hidden = s !== "clip";
     clipOption.textContent = s === "clip" ? "Video replay" : openLabel;
     videoStatus.hidden = true;
@@ -255,7 +307,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     }
     depth.changeSource(s);
     imageSource.setActive(s === "images");
-    syncYoloFrameCallback();
+    syncVideoFrameCallback();
     tagTelemetry.changeSource(s);
     markerLink.hidden = s === "demo" || !tagEnabled();
     carStatus.hidden = s === "demo" || !yoloEnabled;
@@ -264,9 +316,6 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     $("source").value = s;
     screen.classList.toggle("live", s !== "demo");
     screen.dataset.source = s;
-    screen.setAttribute("aria-label", s === "demo"
-      ? "Course view. Click to place a goal. Use arrow keys and Enter to place with keyboard."
-      : "Camera view. Click or tap a detected car to lock the rover. Use arrow keys and Enter to place an annotation.");
     $("feed").textContent = {
       demo: "2D SIMULATION",
       device: "DEVICE CAMERA",
@@ -277,6 +326,11 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     $("frameLabel").textContent =
       s === "demo" ? "20 × 12 M / OVERHEAD" : s === "images" ? "IMAGE / MANUAL OVERLAY" : "CAMERA / MANUAL OVERLAY";
     onSourceChange();
+  }
+  function restoreSimulation(hint, reason) {
+    showSource("demo");
+    $("hint").textContent = hint;
+    log(reason + " · simulated feed restored");
   }
   async function changeSource(s, f) {
     const version = ++sourceVersion;
@@ -293,6 +347,13 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
           return;
         }
         stream = media;
+        stream.getVideoTracks()[0].addEventListener("ended", () => {
+          if (version !== sourceVersion) return;
+          // A pending play() must not report this again.
+          sourceVersion++;
+          restoreSimulation("Camera disconnected. Reconnect it or check permission, then select it again.",
+            "Camera disconnected");
+        });
         video.srcObject = stream;
       }
       if (s === "clip") {
@@ -312,10 +373,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
         videoStatus.hidden = false;
         return;
       }
-      showSource("demo");
-      $("hint").textContent =
-        "Camera unavailable. Check permission or choose a video file.";
-      log("Camera unavailable · simulated feed restored");
+      restoreSimulation("Camera unavailable. Check permission or choose a video file.", "Camera unavailable");
     }
   }
   $("source").onchange = (e) => {
@@ -392,7 +450,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
 
   document.addEventListener("fullscreenchange", syncFullscreen);
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && expandedInPage) {
+    if (event.key === "Escape" && expandedInPage && !event.defaultPrevented) {
       expandedInPage = false;
       syncFullscreen();
       return;
@@ -400,7 +458,8 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     if (
       event.key.toLowerCase() !== "f" || event.defaultPrevented || event.repeat ||
       event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
-      event.target?.isContentEditable || event.target?.closest?.("input, textarea, select")
+      event.target?.isContentEditable || event.target?.closest?.("input, textarea, select") ||
+      (fullscreenTelemetry.hidden && location.hash === "#controller")
     ) return;
     event.preventDefault();
     void toggleFullscreen();
@@ -408,10 +467,13 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
   expand.onclick = toggleFullscreen;
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && source !== "images") resetVideoTracking();
-    syncYoloFrameCallback();
+    syncVideoFrameCallback();
   });
   function resetVideoTracking() {
-    if (source === "device" || source === "clip") resetTracking(source === "clip");
+    if (source === "device" || source === "clip") {
+      resetTracking(source === "clip");
+      depth.resetVideo();
+    }
   }
   video.addEventListener("seeking", resetVideoTracking);
   video.addEventListener("resize", resetVideoTracking);
@@ -423,7 +485,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
       if (frame && yoloEnabled) void carTracking.sample(getFrame, now, true);
       return;
     }
-    const frameDriven = usesYoloVideoFrames();
+    const frameDriven = usesVideoFrames();
     if (frame && frame.key !== lastFrameTime) {
       if (!frameDriven && lastFrameTime !== null && frame.key < lastFrameTime) resetVideoTracking();
       lastFrameTime = frame.key;
@@ -441,6 +503,7 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
     if (source === "clip" && video.paused && frame && yoloEnabled && carStatus.dataset.state === "waiting") {
       void carTracking.sample(getFrame, now);
     }
+    floor.refresh();
     renderTrackingStatus();
     draw();
   }, 150);
@@ -449,10 +512,11 @@ export function bindCamera(onSourceChange, draw, onImageChange) {
 export function drawCameraOverlays(ctx, width, height) {
   const frame = getFrame();
   if (!frame) return;
+  floor?.draw(ctx, frameFit(frame, width, height));
   if (carTracking) {
     const { observation, wheels, heading } = carTracking.overlay;
     roverMask.draw(ctx, frame, width, height, observation.box, false, carTracking.position);
-    drawRoverTrack(ctx, observation, tagTelemetry.roverGeometry, frame, width, height, wheels, heading);
+    drawRoverTrack(ctx, observation, tagTelemetry.roverGeometry, frame, width, height, wheels, heading, carTracking.profileName);
   }
   drawTag(ctx, detected, frame, width, height);
 }
